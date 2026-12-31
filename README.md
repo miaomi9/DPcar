@@ -2,7 +2,7 @@
 
 **DPCar** 是一个运行在 **Android 车机端** 的手机投屏接收端：把 CarLink（ICCOA CarLink，小米 CarWith / OPPO Car+ / vivo Jovi InCar）、HiCar、CarLife+、CarPlay 等手机原生车联能力接到车机大屏上。手机端不需要额外安装 App，不依赖浏览器，也不要求车机 root。
 
-- 当前版本：**0.1.7**（versionCode 8）
+- 当前版本：**0.2.0**（versionCode 11）
 - 应用 ID：`com.dpcar.app`
 - 最低系统：Android 7.0+（minSdk 16 / targetSdk 36）
 - 架构：arm64-v8a + armeabi-v7a
@@ -10,10 +10,10 @@
 
 ## 主要功能
 
-- **四种车联方式**：CarLink（ICCOA CarLink，小米 / OPPO / vivo）、HiCar（OpenHC 协议栈）、CarLife+（无线 / USB 有线）、CarPlay（实验性）。
+- **四种车联方式**：CarLink（ICCOA CarLink，小米 / OPPO / vivo）、HiCar（OpenHC 协议栈）、CarLife+（无线 / USB 有线，默认首页入口）、CarPlay（实验性）。
 - **首页**：三栏 Bento 布局 —— 左侧模式卡、中间投屏状态（配对码 / HiCar 连接码 + 二维码、打开投屏 / 断开连接）、连接与画面设置卡、右侧车机 IP 与手机连接指南；支持 720×1280 竖屏单列布局。
-- **设置**：设置根页 + 完整设置列表（基本 / 高级页签、左侧分类导航）、DPI、键位、深色模式、权限、关于、设备信息等子页；主题色、圆角、卡片全部统一为 DPCar 设计语言。
-- **引导页**：11 步首次设置向导（欢迎/语言、安全提示、连接方式、显示、DPI、外观、自动化、定位、车型、权限、就绪）。
+- **设置**：左侧分类导航（通用 / 显示 / 声音设置 / 连接与自动化 / 交互与控制 / 诊断与调试 / 备份与重置 / 关于 DPcar），右侧直接展示内容；声音设置与关于 DPcar 在右侧内嵌显示。含 DPI、键位、深色模式、权限、设备信息等子页；主题色、圆角、卡片全部统一为 DPCar 设计语言。
+- **引导页**：首次设置向导（欢迎/语言、安全提示、连接方式、显示、外观、自动化、定位、车型、权限、就绪）。
 - **检查更新**：从本仓库 `nuking303/DPcar` 的 GitHub Releases 读取 `DPcar-<版本>.apk` 与 `DPcar-<版本>.apk.sha256`。
 
 ## 目录结构
@@ -24,7 +24,9 @@ source/                 Android 工程（Gradle / Kotlin DSL）
   contract/             投屏契约模块
   app/libs/             预置库（carlife-protobuf.jar、galaxy_lite.jar 等）；icar-sdk.dex 不入库（构建时本地注入）
   app/stubs/            ICCOA SDK 编译期存根
-third_party/openhc/     OpenHC（HiCar 协议核心与平台层，以 composite build 引入）
+third_party/openhc/     OpenHC 0.4.0-android6（HiCar 协议核心与平台层，以 composite build 引入）
+third_party/jsqr/       jsQR（离线日志二维码页面在浏览器端解码用，Apache-2.0）
+qr.html                 离线日志二维码本地解码页（GitHub Pages）
 docs/                   技术档案与各专题说明
 licenses/               AGPL-3.0 / GPL-3.0 / LGPL-2.1 / Apache-2.0 / BouncyCastle / Leaflet BSD-2 全文
 NOTICE / THIRD_PARTY_NOTICES.md   修改声明与第三方组件声明
@@ -42,7 +44,7 @@ echo "sdk.dir=/path/to/Android/Sdk" > local.properties
 ./gradlew :app:assembleGithubRelease --no-daemon
 ```
 
-产物：`source/app/build/outputs/apk/github/release/DPcar-0.1.7.apk`。若 `source/app/libs/icar-sdk.dex` 存在，构建脚本会把它注入 `classesN.dex` 并按 `key.properties` 重签。
+产物：`source/app/build/outputs/apk/github/release/DPcar-0.2.0.apk`。若 `source/app/libs/icar-sdk.dex` 存在，构建脚本会把它注入 `classesN.dex` 并按 `key.properties` 重签。
 
 ### 组件与许可说明
 
@@ -73,7 +75,7 @@ keyPassword=<密码>
 
 ## 许可与致谢
 
-- **本项目（DPCar）**：GNU AGPL-3.0，是 **QPlay 0.9.6**（deku772，<https://github.com/deku772/QPlay>）的修改版（fork of QPlay）。
+- **本项目（DPCar）**：GNU AGPL-3.0，是 **QPlay 0.9.26**（deku772，<https://github.com/deku772/QPlay>）的修改版（fork of QPlay）。
   修改声明见 [NOTICE](NOTICE)，各目录混合许可与第三方组件清单见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，许可证全文在 `licenses/`。
 - 目录级许可：根目录与 `source/` 为 AGPL-3.0；`third_party/openhc/` 为 GPL-3.0-only（保留其 LICENSE 与 THIRD_PARTY_NOTICES）；
   `source/app/src/main/java/com/shilapi/xcertplay/**` 源自 DiPlay / xcertplay（GPL-3.0，逐文件已加版权/许可/修改头）；

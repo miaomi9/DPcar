@@ -1,6 +1,6 @@
 # Third-Party Notices / 第三方组件声明
 
-DPCar 0.1.0 以 **GNU AGPL-3.0** 发布，是 **QPlay 0.8.4**（deku772，https://github.com/deku772/QPlay，AGPL-3.0）
+DPCar 0.2.0 以 **GNU AGPL-3.0** 发布，是 **QPlay 0.9.26**（deku772，https://github.com/deku772/QPlay，AGPL-3.0）
 的修改版（fork）。许可证全文见 [licenses/AGPL-3.0.txt](licenses/AGPL-3.0.txt)，修改说明见 [NOTICE](NOTICE)。
 本文件汇总随本仓库分发的第三方组件；对不同目录的混合许可，各部分分别适用其原许可。
 
@@ -8,10 +8,11 @@ DPCar 0.1.0 以 **GNU AGPL-3.0** 发布，是 **QPlay 0.8.4**（deku772，https:
 
 | 组件 | 位置 | 许可 | 说明 |
 |---|---|---|---|
-| QPlay 0.8.4（上游） | 全仓库（改写自 QPlay） | AGPL-3.0 | 上游版权声明保留（含 `source/COPYRIGHT_MICHAEL_REID_GPLv3AFFERO.txt`） |
+| QPlay 0.9.26（上游） | 全仓库（改写自 QPlay） | AGPL-3.0 | 上游版权声明保留（含 `source/COPYRIGHT_MICHAEL_REID_GPLv3AFFERO.txt`） |
 | OpenHC | `third_party/openhc/` | GPL-3.0-only | 协议栈；保留其 `LICENSE`、`docs/THIRD_PARTY_NOTICES.md` 与 `docs/licenses/`。GPLv3 与 AGPLv3 依 §13 组合；GPL 全文见 `licenses/GPL-3.0.txt` |
 | DiPlay / xcertplay（CarPlay 协议栈） | `source/app/src/main/java/com/shilapi/xcertplay/**` | GPL-3.0 | 上游：https://github.com/shihabal3amri/DiPlay 、https://github.com/5415/xcertplay ；172 个移植文件已加来源/许可/修改头，聚合声明见 `source/app/src/main/assets/CARPLAY-STACK-NOTICE.txt` |
 | Baidu CarLife 车机端协议代码 | `source/app/src/main/java/com/baidu/**`（70 个文件） | Apache-2.0 | Copyright 2017 The Baidu Authors；每个文件保留原许可头；文本见 `licenses/Apache-2.0.txt` |
+| jsQR | `third_party/jsqr/`、`qr.html` | Apache-2.0 | 离线日志二维码解码页在浏览器端解码用；文本见 `third_party/jsqr/LICENSE`（与 `licenses/Apache-2.0.txt` 相同） |
 | Baidu CarLife protobuf 生成类 | `source/app/libs/carlife-protobuf.jar` | Apache-2.0 | 由 Baidu CarLife 协议定义生成（`com.baidu.carlife.*`），供上面代码使用 |
 
 ## 2. 随包分发的二进制/资源

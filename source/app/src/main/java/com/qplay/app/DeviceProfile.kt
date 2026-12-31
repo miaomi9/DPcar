@@ -18,8 +18,8 @@ data class DeviceProfile(
     val displayName: String,
     /** 投屏帧率默认值（15..60）。 */
     val castFpsDefault: Int = 60,
-    /** 投屏编码默认：true=H.265/HEVC，false=H.264。 */
-    val castHevcDefault: Boolean = true,
+    /** 投屏编码默认：true=H.265/HEVC，false=H.264。默认 H.264（老车机解码兼容性优先）。 */
+    val castHevcDefault: Boolean = false,
     /** CarLife 默认通道：true=USB 有线，false=无线。 */
     val carlifeWiredDefault: Boolean = true,
     /** CarLink 默认通道：true=USB 有线（无线承载不可用的老平台），false=无线。 */
@@ -130,4 +130,24 @@ object DeviceProfiles {
             ALL.firstOrNull { it.id == sel }?.displayName ?: "通用（默认）"
         }
     }
+
+    /**
+     * 手动选「老车机（Android 4.x Dalvik）」但系统并非 4.x 时的警示；无冲突返回 null。
+     *
+     * <p>2026-12-28 用户日志实测：A133 / ceres_b6、Android "12" (API 29) 定制 ROM
+     * 手动选了 LEGACY44，`carlinkWiredDefault=true` 让 CarLink 停在 USB 有线档、停掉 BLE
+     * 广播，而车上并没插数据线 → 既没广播也没线，永远连不上。只提示、不强制改设置
+     * （用户在高版本 ROM 上确实可能刻意要用有线档）。
+     */
+    @JvmStatic
+    fun legacy44MismatchWarning(api: Int, release: String): String? = if (api >= 20) {
+        "当前系统 Android $release (API $api) 不是 4.x Dalvik；「老车机」档默认走 USB 有线并停止 BLE 广播，" +
+            "未插数据线将无法连接。如非刻意要用有线，请改回「自动检测」。"
+    } else null
+
+    /** 当前手动档位与系统版本冲突时的警示；「自动检测」不会误配，返回 null。 */
+    @JvmStatic
+    fun mismatchWarning(ctx: Context): String? =
+        legacy44MismatchWarning(Build.VERSION.SDK_INT, Build.VERSION.RELEASE)
+            .takeIf { selectedId(ctx) == LEGACY44.id }
 }

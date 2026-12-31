@@ -1118,10 +1118,10 @@
     <string name="about_thanks_title">致谢</string>
     <string name="about_thanks_body">本应用站在许多人的肩膀上。&lt;br/&gt;参考与借用的开源项目：&lt;br/&gt;&lt;b&gt;QPlay&lt;/b&gt;（deku772）；&lt;br/&gt;&lt;b&gt;Headunit Revived&lt;/b&gt;（andrerinas）；&lt;br/&gt;&lt;b&gt;wheelplay&lt;/b&gt;（fython，GPL-3.0）——CarPlay / AirPlay 协议栈；&lt;br/&gt;&lt;b&gt;DiPlay&lt;/b&gt;——CarPlay / MFi 参考实现；&lt;br/&gt;&lt;b&gt;xcertplay 5415&lt;/b&gt;——CarPlay 运行时移植；&lt;br/&gt;&lt;b&gt;BYDMate&lt;/b&gt;（AndyShaman）——比亚迪 HUD 参考。&lt;br/&gt;&lt;br/&gt;SDK 与基础库：ICCOA CarLink SDK（小米 CarWith）、百度 CarLife SDK、BouncyCastle、jMDNS、EasyLogger、AndroidX 与 Material Components。&lt;br/&gt;&lt;br/&gt;CarPlay 由开源实现提供，未使用 Apple MFi 认证硬件，使用风险自负。</string>
 
-    <!-- 0.3.10：设置 → 信息 → 查看设备信息 -->
-    <string name="device_info">查看设备信息</string>
-    <string name="device_info_description">显示车机型号、Android 版本、ABI、原生库与最近崩溃记录</string>
-    <string name="device_info_instructions">把下面的内容截图、复制或分享发给开发者。排查连接问题时，可把日志文件（存放在下方 logDir 路径）一并发送。</string>
+    <!-- 0.3.10：设置 → 设备信息和日志 -->
+    <string name="device_info">设备信息和日志</string>
+    <string name="device_info_description">显示车机型号、Android 版本、ABI、原生库、连接日志与最近崩溃记录</string>
+    <string name="device_info_instructions">反馈只接受日志、不接受截图：点「复制全部」「分享」或「扫码」把下面的日志发给开发者（扫码可在手机上直接得到日志全文）。排查连接问题时，可把日志文件（存放在下方 logDir 路径）一并发送。</string>
     <string name="device_info_copy">复制全部</string>
     <string name="device_info_share">分享</string>
     <string name="device_info_refresh">刷新</string>
@@ -1187,8 +1187,10 @@
     <string name="device_info_qr_prev">上一张</string>
     <string name="device_info_qr_next">下一张</string>
     <string name="device_info_qr_multi_ip">车机的其它地址（扫哪个都行）：</string>
-    <string name="device_info_qr_offline_hint">离线码（报告原文字节 %1$d）：整份压缩报告装在一个码里。手机相机扫开后长按复制整段文字发给开发者即可，不需要网络。</string>
-    <string name="device_info_qr_offline_too_big">报告太大，一个离线码装不下 —— 请用「复制 / 分享」</string>
+    <string name="device_info_qr_offline_hint">离线码（精简报告 %1$d 字节，共 %2$d 张）：手机扫任意一张会打开解码页，点页内「扫码」逐张扫完其余几张（也可上传图片），自动合并出日志；无需连车机网络。</string>
+    <string name="device_info_qr_offline_too_big">报告太大，离线码装不下 —— 请用「复制 / 分享」</string>
+    <string name="device_info_qr_page">第 %1$d / %2$d 张（全部扫完自动合并）</string>
+    <string name="device_info_qr_copy_codes">复制全部码</string>
     <string name="hotspot_config_label">热点名称和密码（需与系统热点一致）</string>
     <string name="hotspot_name_hint">热点名称</string>
     <string name="hotspot_password_hint">密码</string>
@@ -1222,4 +1224,11 @@
     <string name="category_app">应用</string>
     <string name="device_profile">车型选择</string>
     <string name="home_profile_hint">可在 设置 → 车型选择 中适配你的车机</string>
+    <string name="category_display">显示</string>
+    <string name="category_connect_auto">连接与自动化</string>
+    <string name="category_interact">交互与控制</string>
+    <string name="category_diag_debug">诊断与调试</string>
+    <string name="category_backup_reset">备份与重置</string>
+    <string name="category_sound">声音设置</string>
+    <string name="sound_settings_sub">声道分离 · 导航压低音乐</string>
 </resources>

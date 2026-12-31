@@ -1,3 +1,115 @@
+# QPlay 0.9.26（iCAR03 fork）— 2026-12-30
+
+- **CarLink（ICCOA）多声道分离默认开启**：音乐、导航、通知、电话在协议线上本就按 `AudioType` 分开推流（57229 端口 20 字节帧头 `methodIndex` 携带类型），SDK 也按类型各建一条 `AudioTrack`。本版把各音源的**播放用途**真正拆开：音乐 `USAGE_MEDIA`（保持不变）、导航 `USAGE_ASSISTANCE_NAVIGATION_GUIDANCE(12)`、通知由媒体用途改为 `USAGE_NOTIFICATION(5)`、铃声改为 `USAGE_NOTIFICATION_RINGTONE(6)`、电话改为 `USAGE_VOICE_COMMUNICATION(2)` 并用独立焦点键 `"2_2_1"`（旧版通话返回 null 与音乐共用 `"1_1_2"` 焦点键；`focusGain` 避开音乐一次性闩）、语音助手固定 `USAGE_ASSISTANT(16)` 且不再跟随 `miauto_nav_usage` 覆盖。
+- **「导航播报时压低音乐」应用侧软压低（默认开）**：ICCOA SDK 对 `-3`（允许压低）只打日志不降音量，本版在 SDK 音频线程上每 200ms 检测导航 TTS 轨播放头是否推进，确认真的在发声时直接把音乐 `AudioTrack.setVolume` 降到 **0.3**（句间停顿 0.45s 内保持，播完恢复 1.0），不动系统音量、不依赖车机 `audio_policy`（手机当车机也能直接听出压低）。
+- **设置根页新增「声道设置」页**：CarLink 可开关多声道分离（关闭即完全退回旧逻辑）、为音乐/导航/通知/电话各选「自动」或 **1～20 号**老式流类型声道（编号同 HiCar / DiPlay；选号后用老接口 `new AudioTrack(N, ...)` 在 SDK `play()` 前无竞争换入 `mTrack`，无需新增 dex 补丁，系统拒绝时回退原轨）；HiCar 区集中展示音乐/导航声道与多总线开关（与首页 HiCar Tab 同一偏好）；CarLife / CarPlay 默认已分轨，页面附说明。
+- **OPPO / 一加 Car+ 前置条件与实机验收**：Car+ 侧必须把投屏设置里「声音与小布助手 → 声音音量调节方式」设为「**单独调节**」（并允许播报时压低音乐），否则 Car+ 在手机上就把地图导航混进 `STREAM_CAST_MUSIC`。已在 Redmi K20 Pro（车机端）+ 一加 15（Car+ 17.33.2）实机验证：音乐(`usage=1`)/导航(`usage=12`)/铃声(`usage=6`)/通话(`usage=2`) 四声道独立分轨、播报自动压低与恢复、手选 3 号声道老接口换轨均通过；普通消息弹出通知留在手机端不干扰车机。完整协议与 Car+ 反编译分析见新增文档 `docs/CarLink多声道分离与Car+协议分析.md`。
+- **包含未单独发版的 0.9.22 首页建网提示**：首页 CarLink 建网 Tab 下方按选中方式显示前提提示（WLAN 直连：开手机/车机 WiFi、关两端热点、车机与手机蓝牙配对；车载热点：完整热点使用指南），下方 `hotspot_notice` 只保留状态句不再重复拼接。
+
+# QPlay 0.9.21（iCAR03 fork）— 2026-12-30
+
+- **CarLink 投屏分辨率新增「自定义」档（宽 × 高）**：首页分辨率分段与 CarLink 模式设置都可切到「自定义」，弹窗填宽/高（默认 1920×720，范围 320–3840，自动向下取偶），例如 1920×720 可对齐 8:3 车机屏；只影响报给 ICCOA SDK 的投屏画布，不影响 QPlay 应用界面（启动页/首页），解决竖屏画布被铺到横屏导致的拉伸；改档走 `reinitForResolution()` 重建 SDK，下次连接生效；取消/非法输入回退原档位。
+- **设备信息报告新增 `castRes` 一行**：显示当前投屏分辨率档（2K / 1080p / 720p / 自定义 宽x高），分诊画面拉伸时先看这行。
+
+# QPlay 0.9.20（iCAR03 fork）— 2026-12-29
+
+- **「设备信息和日志 → CarLink」页签也弹提示**：点 CarLink 日志页签时独立弹一次「无线 CarLink 已验证正常、无需反馈，无法使用请升级车机或更换手机，目前只接收 CarLife / CarPlay / HiCar 日志」，与首页切档的提示各记一次、互不顶掉；报告顶部的 `carLinkFeedback` 行同步保留。
+
+# QPlay 0.9.19（iCAR03 fork）— 2026-12-29
+
+- **设备信息页签顺序与首页一致**：`DeviceInfoReport.Page` 改为 `CarLife / CarLink / CarPlay / HiCar`，默认页同步改为 CarLife。
+- **切到 CarLink 时一次性提示不再接收 CarLink 报障**：说明无线 CarLink 已验证正常、无需反馈，无法使用请升级车机或更换手机，目前只接收 CarLife / CarPlay / HiCar 日志；同时 CarLink 报告顶部与页头带上 `carLinkFeedback` 一行结论，便于群内直接按日志分流。
+
+# QPlay 0.9.18（iCAR03 fork）— 2026-12-29
+
+- **首页模式卡顺序与默认档调整**：2×2 模式卡改为第一行「CarLife+ / CarLink」、第二行「CarPlay / HiCar」，CarLife 放到左上第一个；新装/未选过模式的默认档从 CarLink 改为 CarLife+（已保存过选择的车机不受影响）。CarLife+ 无线与有线都已打通，把用户默认引导到 CarLife，减少 CarLink 的无效报障。
+
+# QPlay 0.9.17（iCAR03 fork）— 2026-12-29
+
+- **HiCar 外置 USB 蓝牙（第一版，默认关）**：`third_party/openhc` submodule 升到 `6ff5a11`（0.4.0-android6），引入上游 `platform/usbbt` 用户态 HCI/L2CAP/SDP/RFCOMM/ATT 协议栈（支持 CSR8510 / Realtek / Broadcom / MTK dongle）。移植 app 层 `UsbBluetooth`、`ExternalBluetoothBootstrap`、`BluetoothChannel`、`UsbBtLinkKeys` 到 `com.qplay.hicar`；`ReconnectBeacon` 支持 dongle 发 BLE 广播，`WirelessController` 的 RFCOMM 监听/主动拨号、车机身份地址、手机连接事件按通道切换；`usb_device_filter.xml` 合并 4 个 dongle VID；HiCar 无线页新增「使用外置 USB 蓝牙」开关与 dongle 状态/地址/配对信息弹窗。外置模式下系统蓝牙开关与手填地址不再生效，切换通道时清掉旧通道的已连手机/手填地址/链路密钥（信任库保留）。此版需插 USB 蓝牙 dongle 实机验证，默认不影响原有内置蓝牙路径。
+
+# QPlay 0.9.16（iCAR03 fork）— 2026-12-29
+
+- **离线二维码精简报告不再把分区日志裁到 5 行**：诊断页已按 CarLink / CarLife / HiCar / CarPlay 分区，点哪个分区就只收哪一路日志，因此 `CompactReport` 对「最近日志」改为最多保留 40 行（与 `DeviceInfoReport.LOG_TAIL_LINES` 一致，只做相同正文去重标 xN），彻底解决 HiCar `PEER_TEARDOWN` 这类排障现场被裁掉前 35 行的问题；CarLink 全进程 journal 仍保留 5 行速览，二维码容量上限 8 张不变。补单测钉死分区日志行数。
+
+# QPlay 0.9.15（iCAR03 fork）— 2026-12-29
+
+- **修 Android 5.1 / API 21~22 诊断报告进程位数误判**：`ProcessBitness` 原先只靠读 `/proc/self/maps` 判断 `/lib64/libc.so`，在 E01 / Android 5.1 上读不到便回落 32 位，导致 64 位进程 + arm64 库被误报 `process64=false` / `bitnessMatch: MISMATCH`（同一份日志的 `usbioLoad` 却从 `lib/arm64/libusbio.so` 加载，自相矛盾）。现改为优先反射 `dalvik.system.VMRuntime.is64Bit()`，再以 `/proc/self/maps` 与 `applicationInfo.nativeLibraryDir` 兜底，诊断与崩溃报告两处统一传入 `nativeDir`。
+- **设备信息报告新增 `wirelessVerdict` 一行结论**：把「API<23 低于无线最低要求 / Wi-Fi 射频关闭 / 蓝牙关闭」三个硬前提合成一眼可读的判定，便于 QQ 群按日志直接分诊 10003 失败，不再对着反复重试的无线错误码排错。
+
+# QPlay 0.9.14（iCAR03 fork）— 2026-12-29
+
+- **修 0.9.13 回归：arm64 车机 `libusbio.so` 节头损坏导致 USB 有线不可用**（Android 10 报 `dlopen failed: libusbio.so has invalid shdr offset/size: 22`，报告里 `usbio=FAIL` → 有线档降级不可用）：
+  - 根因：`tools/patch_libusbio_hash.py` 给 ELF64 补 SysV `DT_HASH` 后平移节头表时，把 `sh_offset` 按 4 字节写到了错误字段（写进 `sh_addr`、`sh_offset` 未更新），Android 10+ 链接器校验节头直接拒绝加载；5.1 及更早的 bionic 不校验节头所以当时未暴露。
+  - 修复：按 ELF64 8 字节字段与正确偏移（节头 +24）更新 `sh_offset` / `e_shoff`，从 v0.9.12 原始库重新生成 `arm64-v8a/libusbio.so`；`tools/check_native_libs.py` 增加节名表可解、非 NOBITS 节在文件内、非 ALLOC 节 `sh_addr==0` 校验，可拦住同类回归。
+- **设备信息和日志页补齐「CarLife」分页**：显示当前通道（无线 / USB 有线）、会话状态（active / connected / waitingVideo / progress / status）、蓝牙 HFP 唤醒状态与候选手机、本机 Wi-Fi 地址、无线前提提示，以及最近 CarLife 日志（`CarLifeManager / CarLife+ / CarLifeBt`）。
+- **反馈方式明确为只接受日志**：设备信息页说明改为「复制全部 / 分享 / 扫码」发日志、不接受截图；崩溃报告页标题同步说明，并新增「复制日志」按钮（原来只让用户截图）。
+- **设备信息和日志页增加反馈 QQ 群号**：页面顶部醒目显示「反馈 QQ 群：1135896563（只接受日志，不接受截图）」，CarLink 页报告与其它分页页头也带上群号，避免用户不知道往哪里反馈。
+
+# QPlay 0.9.13（iCAR03 fork）— 2026-12-29
+
+- **CarLife+ 无线投屏打通（实车验证：Redmi K20 Pro 车机 + 一加 15 ColorOS 17 / Car+ 17.33.2）**：
+  - **蓝牙 HFP 唤醒**：OPPO / 一加 Car+ 的「无线自动连接」只由经典蓝牙事件触发（`BluetoothConnectionReceiver` 收到 HEADSET 连上后按车机蓝牙 MAC 查 `auto_connect_data`，命中才拉起 CarLife+ 引擎监听 7240 组）。新增 `CarLifeBtPresence`：车机侧模拟 HFP 免提端连接已配对手机（HFP AG `0000111f`，回退 HSP AG `00001112`），完成最小 SLC（AT+BRSF / CIND / CMER / CHLD / CLIP）并每 20 秒保活，手机 Car+ 随即自动启动 CarLife+，车机扫到 7240 即建链。
+  - **首次手动、之后自动**：`auto_connect_data` 只会在一次成功的**无线** CarLife+ 连接后写入（USB 有线连接不保存）。首次需满足：手机与车机蓝牙已配对、手机与车机在同一局域网（同一 Wi-Fi 或任一方开热点均可）、手机已装百度 CarLife+ 组件，并在手机「Car+ 车联 → 连接车辆 → 无线连接 → 百度 CarLife+」里手动点一次连接；之后仅靠蓝牙 HFP 触发 + 同局域网即自动连上并自动进入投屏。
+  - **画布与触控**：首页发起无线会话时按真实屏幕尺寸上报 0x18007（不再落到 16:9 兜底值，修自动连接两侧黑边）；投屏页改为上报整个宿主区域尺寸而非 letterbox 后的 SurfaceView 尺寸；触摸坐标由窗口坐标换算为 SurfaceView 本地坐标（修 letterbox 后点「暂停播放」命中「上一曲」、点「下一曲」命中「暂停播放」）。
+  - **自动进入投屏**：7 条通道全通、等待推流（`waitingVideo`）时即提前打开投屏页绑定 Surface，修「无 Surface 解不出首帧 → connected 永不为真 → 自动打开投屏卡死」；投屏页打开时若会话已在跑不再重复 `startConnect` 重启刚建好的通道；用户主动按返回回首页后不再自动弹回，点「打开投屏」或「连接」才回投屏页。
+  - **旋转显示**：每次旋转同步首页与投屏页方向（修第一次旋转后投屏方向被写死）；CarLife 会话在跑时先断开、待界面按新方向重建后按新画布重新连接；投屏页方向变化时以新宿主尺寸重新协商、必要时整段重连；修方向比较在尺寸已被覆盖之后取值导致重连判断永不触发的 bug。
+  - **首页交互**：CarLife 档按钮改为第一行「连接」「断开连接」（会话在跑时「连接」置灰防误点），第二行整行「打开投屏」；CarLife 档隐藏无用的「热点设置」入口并更新无线提示文案。
+
+- **修 Android 5.1 arm64 车机 USB 有线 `libusbio.so` 加载失败**：`arm64-v8a/libusbio.so` 此前只有 GNU hash、缺 SysV `DT_HASH`，5.x bionic 报 `empty/missing DT_HASH` 导致有线档不可用。扩展 `tools/patch_libusbio_hash.py` 支持 ELF64（同时兼容原有 ELF32 路径），给 arm64 版补 SysV 哈希表并过 `check_native_libs.py` 体检。
+- **修 API<23 进程位数误判**：`Process.is64Bit()` 是 API 23 才公开，此前把 4.4/5.0/5.1 一律按 32 位算，导致 5.1 arm64 车机诊断报告把「64 位进程 + arm64 库」误报成 `bitnessMatch: MISMATCH (进程位数与 so 位数不一致)`。新增 `ProcessBitness`（API 21/22 读 `/proc/self/maps` 判断 `/lib64/libc.so` / `libart.so`）并统一替换诊断与崩溃报告的位数字段。
+- **新安装默认 CarLink 有线 + 首次切无线一次性前提提示**：全新安装首次启动显式写 `usb-link-preferred=true`（老用户升级不静默切档）；第一次切到 CarLink / CarLife / HiCar / 车载热点任意无线档时弹一次提示，说明「最低系统版本需大于 5.1、车机须具备 WiFi 直连与蓝牙 / BLE 广播能力，不支持请勿反馈，请改用 USB 有线」，减少老车机无效报障。
+
+# QPlay 0.9.12（iCAR03 fork）— 2026-12-28
+
+- **修 32 位 5.1 / 6.0 / 7.x 车机 `libusbio.so` 加载失败（有线档不可用）与跨版本互斥问题**：
+  - 根因：ICCOA 原生库把 `__aeabi_memcpy` / `__aeabi_memmove` / `__aeabi_memclr` / `__gnu_Unwind_Find_exidx` 等符号钉在 `libc.so` 的 `LIBC_N` 版本节点（Android 7.0+ 才有）；旧版把版本索引改成 `LIBC` 反过来会让 7.0+ 全部 dlopen 失败（0.6.3 曾因此回滚）。
+  - 现改为**去掉版本绑定**（versym = `VER_NDX_GLOBAL`，摘掉 `LIBC_N` verneed 项），等价于 `APP_PLATFORM=android-23` 编译，一份 so 同时兼容 4.4 / 5.1 / 6.0 / 7.0 / 7.1 / 8+，不再互斥。修补 `armeabi-v7a/libusbio.so`（7 个符号）、`armeabi-v7a/libovmsink.so`（9 个）、`arm64-v8a/libovmsink.so`（1 个 `__write_chk`），新增 `tools/patch_libusbio_verneed.py`（ELF32/64 通用 + 校验）。
+  - `tools/check_native_libs.py` 增加符号级 `LIBC_N` 回归校验；`DeviceInfoReport` 的 `usbioLoad` 失败行补上真实异常信息，便于定位缺哪个符号。
+- **修 Android 4.4 启动崩溃**：`item_mode_card.xml` 的 `android:tint` 引用 ColorStateList 在 API<21 被当成 int 颜色解析，报 `NumberFormatException: Invalid int: "res/color/qp_mode_tile_icon.xml"`；改用 `app:tint` 后 4.4 启动正常。
+- **手动档位误配提示**：手动选「老车机（Android 4.x Dalvik）」但系统 API≥20 时，设置页副标题红字警示、选择弹窗与选中后确认框说明「默认走 USB 有线并停止 BLE 广播、未插线将连不上」，完整报告加 `profileWarning`、精简报告加 `warn:` 行（无误配零字节开销）。
+- **SDK 日志采集退避重启**：低端车机 `logcat` 子进程反复被杀时，重启间隔由固定 3s 改为指数退避（3→30s 封顶），避免半分钟烧光 8 次重启额度导致 SDK 建组证据缺失；启动行去掉可变的「第 N 次」以便精简报告合并，中断行带 exit 码，设备信息报告 SDK 现场节纳入采集中断/停止关键字。
+
+# QPlay 0.9.11（iCAR03 fork）— 2026-12-27
+
+- **视觉体系统一（借鉴 DPcar Bento 设计语言，保持 QPlay 品牌与功能不变）**：
+  - P0 派生色令牌：`values/diauto.xml` 与 `values-night/diauto.xml` 成对补齐 `da_card_soft` / `da_accent_soft` / `da_seg_bg` / `da_seg_btn_on` / `da_pin_bg` / `da_pin_border` / `da_chip_bg` / `da_val_bg` / `da_divider` / `da_hero_end` / `da_input_bg` / `da_radio_border` 与 `da_light_status_bar`；`AppTheme` / `SplashTheme` 的窗口背景、主色、状态栏全部改绑 `da_*`，消除深浅色切换死角。
+  - P1 组件样式：新增 `QpSegButton` / `QpToolbarTitle` / `QpPrimaryBtn` / `QpGhostBtn` 与对应 color 状态选择器、drawable 组件；首页 4 种模式改为 2×2 `item_mode_card`，整行通过 `duplicateParentState` + `isSelected` 联动图标底、标题、副标题与单选圈，保留原有 `mode_*` ID 与交互逻辑。
+  - 首页分段开关统一为「浅灰槽 + 选中白底蓝字」样式，主操作按钮区分主/次层级，配对码增加胶囊底色。
+  - **ADB 端口不再编造 5555**：`AdbPort.resolveOrNull()` 只认 `service.adb.tcp.port` / `persist.adb.tcp.port` 里真实读到的端口；Android 11+ 无线调试动态端口普通应用读不到时，首页仅显示车机 IP（标题也收成「车机 IP」），设备信息报告与精简报告同步不再出现假的 `adb=5555`。
+  - **恢复「按键映射 / 方控」设置入口**：0.9.2 清理孤立旧 `SettingsFragment` 时连带丢了该入口（`KeymapFragment` 与 `CheryCanKeyBridge` 代码一直在），现于设置根页恢复卡片并补导航 action。
+
+# QPlay 0.9.10（iCAR03 fork）— 2026-12-27
+
+- **离线日志二维码：扫第一张即进解码页，页内直接扫码 / 传图续扫**：
+  - 解码页 `qr.html` 新增「扫码」按钮（页面内摄像头扫码：Chrome 走 `BarcodeDetector`，不支持的浏览器自动加载 `third_party/jsqr/jsQR.js` 兜底）、「上传二维码图片」（可一次多选）与「手动粘贴」；每收到一张就更新进度条和「还差第 X 张」，全部齐了自动合并、CRC 校验、解码。
+  - 解码页按固定格式渲染日志：`key: value` 字段行 + 缩进续行（崩溃堆栈 / 日志）分块展示，`OK/SUCCESS` 绿色、`FAIL/MISSING/MISMATCH` 红色；旧版 `QRPLAY:` 码仍按原文展示。
+- **离线码改用精简报告（`CompactReport`）**：只保留有效字段（state / app / sys / hw / abi / ble / wifi / compat / usb / crash / log / sdk），丢掉 bleHint / wifiHint / hint / next / logDir / note / 结论速记等教程文案；崩溃只留异常行 + 3 帧堆栈，日志按「同一句」去重标 `xN` 只留最近 5 条。K20 Pro 真实报告 7785 字节 → 2053 字节 → deflate 后 **2 张二维码**（每张约 1000 字符，ECC M V26）；CarPlay / HiCar 分页退化为 `session:` / `log:` 两段。
+- **日志降噪（去掉真正不该有的重复）**：
+  - `CheryCanKeyBridge`（iCAR03 私人车型方控适配）的所有日志改走专属 logcat tag `CheryCan`，**不再进 AppLog / 诊断日志 / 设备信息报告 / 离线二维码**；同时删掉重复的 `CarLifeManager.state` 订阅（每次状态变更调两遍 `refresh`、同一毫秒写两行日志），`bindService` 失败后 30s 内不再重试。实测旧版「CheryCan: 绑定 CAN 服务 => false」一条刷了 6463 行，占 1.75MB 诊断日志的 34.6%。自己车上仍可用 `adb logcat -s CheryCan` 看方控嗅探记录。
+  - debug 包不再开局常驻 `*:V` 全量 logcat 采集（每次重启生成一份互相重叠的 HUR_Log，约 70% 是 InsetsController / ImeTracker / WindowManager / libc 等安卓框架噪声），保留首页「导出全量日志（debug）」按需抓取。
+  - 「Last crash」只统计**当前版本**的崩溃并附堆栈，历史版本文件（如 0.7.18 的旧堆栈）单列一行，不再让人误以为当前版本还在崩；精简报告里未开 HUR_Log 文件捕获时明确标 `log: journal ...`，不再出现「log: none」下面却跟着日志行的自相矛盾。
+
+# QPlay 0.9.9（iCAR03 fork）— 2026-12-27
+
+- **修离线日志二维码扫不出来 / 扫第二张才回到 HTML 页**：
+  - 根因：旧版每张码塞 2800 字符（QR Version 40，177 模块，ECC L），在车机横屏弹窗里只渲染到约 2~3px/模块，手机相机扫不动；最后一张因短一截反而能扫开，但页面缺前面的码，看起来就是「扫第一张没反应、扫第二张回到 HTML」。另外原弹窗在横屏车机上高度溢出，底部「上一张/下一张/关闭」按钮被挤出屏幕。
+  - 单张码数据段降到 ≤1000 字符并**均衡分片**（URL ≤ ~1060 字符，ECC M 下 Version ≤ 26 / 121 模块）；扫码弹窗改为全屏自适应（横屏：二维码占满左侧高度、说明与按钮收进右侧栏；竖屏：二维码在上、按钮在下），二维码按屏幕短边取最大方形，每模块 6~8px。
+  - 每张码附带整包 CRC32 校验（Base36，7 位，可选后缀，旧版解码页与旧版码均兼容）；`qr.html` 拼完后校验，混轮/缺张/截断会明确提示并清空重扫。
+  - `qr.html` 去掉了 TextDecoder / TextEncoder / Map / Array.fill / async 等新语法依赖，改用纯 JS UTF-8 解码与 CRC32，老安卓 WebView 也能用；无 hash 打开时也会显示已有扫码进度。
+
+# QPlay 0.9.8（iCAR03 fork）— 2026-12-27
+
+- **修 4.4 / 5.1 车机打开即崩（运行库回归）**：
+  - `armeabi-v7a/libusbio.so` 的 SysV `DT_HASH` 重新生成：0.9.4 手工补的 hash 表把空 bucket / 链尾写成了 `0xFFFFFFFF` 而不是 `0`，且 hash 表尾部没被 PT_LOAD 覆盖；Android 6.0 之前 bionic 只认 SysV hash，dlopen/查符号时按 `chain[0xFFFFFFFF]` 越界读直接 SIGSEGV。现已按 GNU ld 语义重建（空 bucket / 链尾都写 0，不再用 `0xFFFFFFFF`），并补齐 `.bss` 零填充避免映射错位，自带校验脚本 `tools/patch_libusbio_hash.py`。
+  - `arm64-v8a/libqatfork.so` 改用 NDK clang `-Wl,-z,max-page-size=16384` 正规链接（保留 SysV+GNU 双 hash）；0.9.7 手工 16KB 重排把首个 LOAD 内容追加错位、动态表/节头全坏，5.x arm64 车机 shim 加载失败、SDK init 直接跳过。`tools/atfork_shim/build.ps1` 已同步，废弃手工重排脚本。
+
+# QPlay 0.9.7（iCAR03 fork）— 2026-12-25
+
+- **诊断页改名**：「查看设备信息」→「设备信息和日志」，入口、标题与首页报障引导同步更新。
+- **离线日志二维码重构**：改用 raw deflate(level 9) + Base32 + 自动分片（QrLogCodec，单码容量约提升 3 倍，最多 8 张码覆盖 40KB+ 报告）；二维码指向仓库 Pages 上的纯前端解码页 `qr.html`，手机扫码即在本地还原日志全文并一键复制发群，不需要手机连车机网络，日志不上传服务器；兼容旧版 `QRPLAY:` 格式，`tools/decode_qrplay.py` 支持多片自动拼回。
+- **按钮等高**：诊断页五个操作按钮固定 56dp、单行、去除默认垂直 inset，消除换行导致的高低不齐；扫码弹窗新增多码翻页与「复制全部码」。
+
 # QPlay 0.9.2（iCAR03 fork）— 2026-12-21
 
 汇总 0.9.1 之后的全部改动：

@@ -207,7 +207,7 @@
                             android:id="@+id/mode_hint"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="@string/mode_carlink_desc"
+                            android:text="@string/mode_carlife_desc"
                             android:textColor="@color/da_muted"
                             android:textSize="12sp"
                             android:visibility="gone" />
@@ -653,6 +653,15 @@
                                 </LinearLayout>
 
                                 <TextView
+                                    android:id="@+id/carlink_mode_hint"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="6dp"
+                                    android:textColor="@color/da_muted"
+                                    android:textSize="11.5sp"
+                                    android:visibility="gone" />
+
+                                <TextView
                                     android:id="@+id/carlink_p2p_fail_notice"
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
@@ -822,7 +831,7 @@
                                     android:layout_height="wrap_content"
                                     android:background="@drawable/bg_seg"
                                     android:padding="3dp"
-                                    app:checkedButton="@id/cast_resolution_2k"
+                                    app:checkedButton="@id/cast_resolution_1080"
                                     app:selectionRequired="true"
                                     app:singleSelection="true">
 
@@ -846,6 +855,13 @@
                                         android:layout_width="wrap_content"
                                         android:layout_height="32dp"
                                         android:text="@string/cast_res_720" />
+
+                                    <com.google.android.material.button.MaterialButton
+                                        android:id="@+id/cast_resolution_custom"
+                                        style="@style/DpSegButton"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="32dp"
+                                        android:text="@string/cast_res_custom" />
                                 </com.google.android.material.button.MaterialButtonToggleGroup>
                             </LinearLayout>
 
@@ -917,7 +933,7 @@
                                     android:layout_height="wrap_content"
                                     android:background="@drawable/bg_seg"
                                     android:padding="3dp"
-                                    app:checkedButton="@id/cast_codec_h265"
+                                    app:checkedButton="@id/cast_codec_h264"
                                     app:selectionRequired="true"
                                     app:singleSelection="true">
 
@@ -1669,6 +1685,7 @@
                         android:paddingBottom="15dp">
 
                         <TextView
+                            android:id="@+id/home_ip_label"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif-medium"

@@ -18,7 +18,10 @@ import java.util.EnumMap
  *   <li>`AudioPlayerMgr: no focus, drop data, type = N` —— 音频帧被丢的直接证据（断音）；</li>
  *   <li>`requestAudioFocus` 的返回值、`handleLossAudioFocus` 的瞬时与永久分支；</li>
  *   <li>`VideoPlayerV2` / `VideoQueueManager` / `CastManager` / `UCarConnectProxy` 的停流、掉组、超时；</li>
- *   <li>`UCarProtocol` —— 协议层（心跳、鉴权、链路断开）的告警，断连真因大概率在这里。</li>
+ *   <li>`UCarProtocol` —— 协议层（心跳、鉴权、链路断开）的告警，断连真因大概率在这里；</li>
+ *   <li>`WifiP2pService` / `WifiP2pStateReceiver` / `WifiApService` —— Wi-Fi 建组、热点与 P2P
+ *       互斥的现场（`createGroup onFailure` / `need wait tether closed` / `Receiver not registered`），
+ *       无线卡在 phase=10 时靠这些行区分「射频建组失败」与「握手根本没触发」。</li>
  * </ul>
  *
  * <p>车上打不开 USB 调试，**这条通道是唯一能把 SDK 日志带回实验室的办法**。同进程同 UID，
@@ -34,7 +37,8 @@ import java.util.EnumMap
  * **一行没捞到**、最后 exit=1 —— 报表里看起来像「SDK 什么都没说」，实际是我们自己把过滤条件写错了。
  *
  * <p>所以现在**不猜前缀**：直接读本 UID 的全部日志（反正 app 只能看到自己的 UID，不会真的读到
- * 系统别人的日志），客户端按 `UCar_` / `easylog_` / `UCarProtocol` 三类前缀认领。
+ * 系统别人的日志），客户端按 `UCar_` / `easylog_` 前缀认领，并显式兜底 `UCarProtocol`、
+ * `WifiDisplaySink` 与 SDK Wi-Fi P2P / 热点的裸 tag。
  * 另外每 60 秒输出一次「扫描统计 + TOP tag」，万一将来前缀又变，下一次报表会直接告诉我们是哪个 tag。
  *
  * <h3>洪泛控制</h3>
@@ -59,8 +63,15 @@ object SdkLogCapture {
     /** 子进程意外退出后的重启次数上限。 */
     private const val MAX_RESTARTS = 8
 
-    /** 重启前等多久：给 logd 一点时间恢复（它重启时所有 logcat 会一起 EOF）。 */
-    private const val RESTART_DELAY_MS = 3_000L
+    /** 重启前基础等待：给 logd 一点时间恢复（它重启时所有 logcat 会一起 EOF）。 */
+    private const val RESTART_BASE_DELAY_MS = 3_000L
+
+    /** 重启退避上限：低端车机（如 RK3326）logcat 子进程会被反复 OOM kill，
+     * 固定 3 秒会把 8 次重启在半分钟内烧光，之后整段会话都没有 SDK 日志。 */
+    private const val RESTART_MAX_DELAY_MS = 30_000L
+
+    private fun restartDelay(attempt: Int): Long =
+        minOf(RESTART_BASE_DELAY_MS shl minOf(attempt - 1, 4), RESTART_MAX_DELAY_MS)
 
     /** TOP tag 统计表上限（只用于自诊断，不需要精确）。 */
     private const val MAX_SEEN_TAGS = 48
@@ -101,7 +112,8 @@ object SdkLogCapture {
                 QUEUE_SIZE_ZERO.matches(msg) -> NoiseKind.QUEUE_IDLE
             // AOAHostSetup 的 USB 设备计数：没有手机连接时每 1.5 秒一条（实测 40 行/分钟），
             // 是「USB 口上挂着几台设备」的空转日志，对 ICCOA 投屏毫无判读价值。
-            msg.contains("device count") -> NoiseKind.HOST_SETUP
+            // 限定 AOA tag：Wi-Fi P2P 侧的 peer/device count 是建组证据，不能一起抑制。
+            tag.contains("AOAHostSetup") && msg.contains("device count") -> NoiseKind.HOST_SETUP
             // CarVerifier 每次重播都读一遍证书（3 条：路径无效提示 + 两个 reader 名），
             // 读成功时这三条毫无信息量；真正该看的「证书校验失败」不含这些字样、会正常入表。
             msg.contains("ccd file path is invalid") || msg.contains("getDataReader") ||
@@ -125,18 +137,29 @@ object SdkLogCapture {
     }
 
     /**
-     * 认领规则：**所有** `UCar_*` / `easylog_*` 前缀的 tag，加上协议层 `UCarProtocol` 与系统侧
-     * `WifiDisplaySink`。
+     * 认领规则：**所有** `UCar_*` / `easylog_*` 前缀的 tag，加上协议层 / 系统侧 / SDK Wi-Fi
+     * 建链相关的裸 tag 白名单。
      *
      * <p>不逐个列举业务 tag —— 列举就意味着「SDK 加了新 TAG 就漏」，而漏掉的那一条很可能正是
-     * 断连真因。前缀认领 + 聚合去重已经足够控量。
+     * 断连真因。SDK 的 `EasyLog` 会统一加 `UCar_`（或 `easylog_`）前缀，所以
+     * `WifiP2pService` / `WifiP2pStateReceiver` / `WifiApService` 实际以 `UCar_*` 落盘，
+     * 前缀认领已覆盖；下面的裸 tag 是防御性兜底，防止 EasyLog 前缀尚未生效、或某条日志绕过
+     * EasyLog 直接走 `android.util.Log`（如 `UCarAuthService`）。
      *
      * <p>`WifiDisplaySink` 是系统投屏接收端（Miracast/WFD sink）：会话异常停止时它一定会留下痕迹，
      * 而它不是 `UCar_` 命名空间，不显式加进来就会被当成「自身日志」丢掉。
      */
+    private val EXACT_SDK_TAGS = setOf(
+        "UCarProtocol", "UCarAuthService", "WifiDisplaySink",
+        // Wi-Fi P2P / 热点 / BLE 建链现场（来自反编译 SDK 的 TAG 常量）
+        "WifiP2pService", "WifiP2pStateReceiver", "WifiApService", "WifiApConfig",
+        "WifiP2pManagerProxy", "ConfigBuilderProxy", "WifiUtils", "NetworkInterfaceUtils",
+        "ShareLink-P2pObserver", "ShareLink-ApObserver", "ShareLinkService",
+        "BluetoothAdapterProxy", "DeviceCache"
+    )
+
     private fun isSdkTag(tag: String): Boolean =
-        tag.startsWith("UCar_") || tag.startsWith("easylog_") ||
-            tag == "UCarProtocol" || tag == "WifiDisplaySink"
+        tag.startsWith("UCar_") || tag.startsWith("easylog_") || tag in EXACT_SDK_TAGS
 
     /** threadtime 格式：`10-23 21:08:49.453  1843  1860 I UCar_AudioPlayerMgr: 消息`。 */
     private val LINE = Regex(
@@ -226,15 +249,18 @@ object SdkLogCapture {
             return
         }
         process = p
-        AppLog.i("SDK 日志采集：已启动（第 $attempt 次；按 UCar_/easylog_/UCarProtocol 认领）")
+        // 不给启动行加可变的「第 N 次」：反复重启时这行在精简报告里合并成 xN，
+        // 把有限的行额留给下面带 exit 码的中断原因。
+        AppLog.i("SDK 日志采集：已启动（按 UCar_/easylog_ + UCarProtocol/WifiDisplaySink/Wi-Fi P2P tag 认领）")
         val exit = readLoop(p)
         // exit == 0 视为正常结束（例如进程被系统整体回收前的收尾），不再重启。
         if (exit != 0 && attempt <= MAX_RESTARTS) {
-            AppLog.w("! SDK 日志采集中断（exit=$exit）→ ${RESTART_DELAY_MS / 1000} 秒后第 ${attempt + 1} 次重启")
-            SystemClock.sleep(RESTART_DELAY_MS)
+            val delay = restartDelay(attempt)
+            AppLog.w("! SDK 日志采集中断（exit=$exit，第 $attempt/$MAX_RESTARTS 次）→ ${delay / 1000} 秒后重启")
+            SystemClock.sleep(delay)
             runCapture(attempt + 1)
         } else if (exit != 0) {
-            AppLog.w("! SDK 日志采集已停止（exit=$exit，重启次数用尽 $MAX_RESTARTS）")
+            AppLog.w("! SDK 日志采集已停止（exit=$exit，重启次数用尽 $MAX_RESTARTS；报表将只有应用侧日志）")
         }
     }
 

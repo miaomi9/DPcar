@@ -1,38 +1,81 @@
 # -*- coding: utf-8 -*-
-"""解码诊断页离线二维码扫出来的整段文字（DPCAR:<base64(gzip(报告))>）。
+"""还原诊断页离线二维码扫出来的日志文本。
+
+新格式（0.9.7+）：二维码是 qr.html#QP1:<总片数>:<片序号>:<Base32(raw deflate)> 的链接，
+一片装不下时会自动拆成多张码；本脚本支持一次传入多张码扫出来的文本（任意顺序），
+自动按序号拼回、解压，输出日志全文。
+
+旧格式（<=0.9.6）：QRPLAY:<Base64(gzip(报告))>（及 DPCar 0.1.7 的 DPCAR:<Base64(gzip(报告))>），同样兼容。
 
 用法：
-    python decode_dpcar_qr.py "DPCAR:H4sI..."
-或把扫到的文字存进文件：
-    python decode_dpcar_qr.py scanned.txt
-
-输出还原后的设备信息报告正文（UTF-8）。
+    python decode_dpcar_qr.py "https://nuking303.github.io/DPcar/qr.html#QP1:2:0:ABC..."
+    python decode_dpcar_qr.py scanned.txt          # 每行一张码
+    python decode_dpcar_qr.py "QP1:..." "QP1:..."
 """
 import base64
 import gzip
+import os
+import re
 import sys
+import zlib
+
+CHUNK_RE = re.compile(r"QP1:(\d+):(\d+):([A-Z2-7]+)")
 
 
-def decode(text: str) -> str:
+def decode_chunks(payloads):
+    chunks = {}
+    total = None
+    for item in payloads:
+        m = CHUNK_RE.search(item.strip())
+        if not m:
+            continue
+        n, idx, body = int(m.group(1)), int(m.group(2)), m.group(3)
+        total = n
+        chunks[idx] = body
+    if total is None:
+        return None
+    if len(chunks) != total or any(i not in chunks for i in range(total)):
+        missing = [i for i in range(total) if i not in chunks]
+        raise SystemExit("分片不完整：缺第 %s 张（共 %d 张）" % ([i + 1 for i in missing], total))
+    joined = "".join(chunks[i] for i in range(total))
+    pad = "=" * (-len(joined) % 8)
+    raw = base64.b32decode(joined + pad, casefold=True)
+    return zlib.decompress(raw, -15).decode("utf-8", errors="replace")
+
+
+def decode_legacy(text):
     text = text.strip()
-    if not text.startswith("DPCAR:"):
-        raise SystemExit("不是 DPCAR 离线码（应以 DPCAR: 开头）")
-    raw = base64.b64decode(text[len("DPCAR:"):] + "=" * (-len(text[len("DPCAR:"):]) % 4))
+    prefix = "QRPLAY:" if text.startswith("QRPLAY:") else ("DPCAR:" if text.startswith("DPCAR:") else None)
+    if prefix is None:
+        return None
+    b64 = text[len(prefix):]
+    raw = base64.b64decode(b64 + "=" * (-len(b64) % 4))
     try:
         return gzip.decompress(raw).decode("utf-8", errors="replace")
     except OSError:
-        # 压缩失败时退回原文（极端报告过大场景，encode 端直接放弃了压缩）。
         return raw.decode("utf-8", errors="replace")
+
+
+def decode(texts):
+    out = decode_chunks(texts)
+    if out is not None:
+        return out
+    for t in texts:
+        legacy = decode_legacy(t)
+        if legacy is not None:
+            return legacy
+    raise SystemExit("没找到 QP1: / QRPLAY: / DPCAR: 离线码内容")
 
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         raise SystemExit(__doc__)
-    arg = sys.argv[1]
-    try:
-        import os
-        payload = open(arg, encoding="utf-8", errors="replace").read() if os.path.isfile(arg) else arg
-    except Exception:
-        payload = arg
+    items = []
+    for arg in sys.argv[1:]:
+        if os.path.isfile(arg):
+            with open(arg, encoding="utf-8", errors="replace") as f:
+                items.extend(line.strip() for line in f if line.strip())
+        else:
+            items.append(arg)
     sys.stdout.reconfigure(encoding="utf-8")
-    print(decode(payload))
+    print(decode(items))

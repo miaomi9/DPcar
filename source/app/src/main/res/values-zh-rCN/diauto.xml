@@ -13,12 +13,13 @@
     <string name="hotspot_ap_on_notice">车载热点模式：热点已开启。手机无需手动连接，点「连接」即可；请保持热点开启，建议用热点控制工具固定热点。</string>
     <!-- 首页车机 IP（iCAR03，2026-11-28）：WiFi 站点 IP + adb 端口 5555，免用其他工具查地址。 -->
     <string name="home_ip_label">车机 IP · ADB 端口</string>
+    <string name="home_ip_label_plain">车机 IP</string>
     <string name="home_ip_address">%1$s:%2$d</string>
     <string name="home_ip_unavailable">未连接 WiFi</string>
     <!-- QQ 群（0.7.12 用户要求）：显示在首页 ADB 端口下面，报障/交流用。 -->
     <string name="home_qq_group">QQ 群：1135896563</string>
     <!-- 报障日志指引（0.7.14 用户要求）：告诉用户去设置→设备信息导出连接日志。 -->
-    <string name="home_log_guide">连不上？到「设置 → 查看设备信息」复制或分享诊断报告（含最近连接日志）。</string>
+    <string name="home_log_guide">连不上？到「设置 → 设备信息和日志」复制、分享或扫码获取完整日志，发到群里报障。</string>
     <!-- 手机连接指南（iCAR03，2026-11-28）：OPPO/通用 + 小米 CarWith。 -->
     <string name="home_carlink_guide">手机连接指南</string>
     <string name="home_carlink_oppo">OPPO 无线（推荐 WLAN 直连）：打开手机蓝牙 → 与车机配对 → 关闭车机热点 → 在 Car+ 里选择连接本车机。个别车机 WLAN 直连不稳时，也可改用「车机热点」。</string>
@@ -31,9 +32,9 @@
     <string name="home_carlife_wired">CarLife 有线：用数据线把安卓手机插到车机 USB 数据口，并在手机弹窗中允许 USB 访问。</string>
     <string name="home_carlife_open">插线后点下方「打开投屏」，DPcar 会把手机切到 AOA 配件模式，建立 CarLife+ 视频、触摸和音频通道。</string>
     <string name="home_carlife_tip">若手机提示，请打开 CarLife / Car+ 车联入口；从其他有线协议切换后连不上时，请拔插一次数据线。</string>
-    <string name="home_carlife_wireless">CarLife 无线：让车机与手机连到同一个 Wi-Fi（车机连手机热点，或手机连车机热点）。</string>
-    <string name="home_carlife_wireless_connect">然后在手机端打开 CarLife / Car+ 车联并选择无线连接；本机会自动发现手机（UDP 7999 / 7240）并建立投屏。</string>
-    <string name="home_carlife_wireless_tip">若长时间找不到手机，先确认两端在同一网段；本机 Wi-Fi 地址见下方提示，也可点「热点设置」打开车机热点。</string>
+    <string name="home_carlife_wireless">CarLife 无线：车机与手机在同一个局域网即可（同一 Wi-Fi，或任一方开热点）。</string>
+    <string name="home_carlife_wireless_connect">首次在手机「Car+ 车联 → 连接车辆 → 无线连接 → 百度 CarLife+」里手动连一次（需已配对蓝牙、已装 CarLife+ 组件）；之后本机会用蓝牙唤醒手机并自动发现建链、自动打开投屏。</string>
+    <string name="home_carlife_wireless_tip">若长时间找不到手机，先确认两端在同一局域网；本机 Wi-Fi 地址见下方提示。</string>
     <!-- 手机连接指南按模式区分（0.7.1 用户要求）：CarPlay→iPhone，HiCar→华为/荣耀。 -->
     <string name="home_carplay_iphone">iPhone：无需安装任何 App。先在 iPhone「设置 → 蓝牙」与车机配对。</string>
     <string name="home_carplay_wireless">无线：让 iPhone 连上车机热点（或 WLAN 直连），CarPlay 会自动发现车机；也可用 USB 数据线连接。</string>
@@ -47,8 +48,69 @@
     <string name="cast_res_2k">2K</string>
     <string name="cast_res_1080">1080p</string>
     <string name="cast_res_720">720p</string>
+    <string name="cast_res_custom">自定义</string>
+    <string name="cast_res_custom_title">自定义投屏分辨率</string>
+    <string name="cast_res_custom_hint">宽 × 高（320–3840，偶数）。只影响投屏画布，不影响 DPcar 界面；重新连接后生效。</string>
+    <string name="cast_res_custom_width">宽</string>
+    <string name="cast_res_custom_height">高</string>
+    <string name="cast_res_custom_ok">确定</string>
+    <string name="cast_res_custom_invalid">请输入 %1$d–%2$d 之间的宽和高（自动取偶数）</string>
+    <string name="cast_res_custom_changed">自定义分辨率已保存，重新连接后生效</string>
+    <string name="cast_res_custom_value">自定义（%1$d×%2$d）</string>
+
+    <!-- 多声道分离设置（默认按协议分声道，可手选 1～20 号声道） -->
+    <string name="audio_channel_settings">声道设置</string>
+    <string name="audio_ch_card_desc">各协议导航、音乐、通知、电话默认分声道；懂车机声道号可自行改选 1～20 号</string>
+    <string name="audio_ch_top_hint">默认各协议的音乐和导航就走各自声道（独立 AudioTrack + 各自用途），不用改就是分开的。「自动」档按标准用途建轨（媒体 / 导航播报 / 通知 / 通话）；如果车机用的是私有声道号，可在这里手动选 1～20 号（编号同 HiCar / DiPlay：3=媒体、5=通知、2=铃声）。声道号改动在下次连接生效；软压低开关即时生效。</string>
+    <string name="audio_ch_carlink_header">CarLink（ICCOA）</string>
+    <string name="audio_ch_sep_enable">启用多声道分离</string>
+    <string name="audio_ch_sep_enable_desc">默认开：音乐、导航、通知、电话各用独立音轨与播放用途。关掉则退回旧行为（通知混在媒体、通话跟音乐共用焦点）。</string>
+    <string name="audio_ch_music_stream">音乐声道</string>
+    <string name="audio_ch_nav_stream">导航声道</string>
+    <string name="audio_ch_notice_stream">通知声道</string>
+    <string name="audio_ch_call_stream">电话声道</string>
+    <string name="audio_ch_stream_auto_media">自动（媒体用途）</string>
+    <string name="audio_ch_stream_auto_nav">自动（导航播报用途）</string>
+    <string name="audio_ch_stream_auto_notice">自动（通知用途）</string>
+    <string name="audio_ch_stream_auto_call">自动（通话用途）</string>
+    <string name="audio_ch_stream_item">%1$d 号（%2$s）</string>
+    <string name="audio_ch_custom_num_desc">1～20 为老式流类型号，选号后用老接口建音轨，下次连接生效。</string>
+    <string name="carlink_channels_saved_next_connect">已保存：声道号下次连接生效，软压低开关即时生效</string>
+    <string name="audio_ch_duck_enable">导航播报时压低音乐（软件压低）</string>
+    <string name="audio_ch_duck_enable_desc">默认开：导航播报轨真的在发声时，把音乐音轨音量降到 0.3（句间停顿 0.45 秒内保持，播报结束恢复 1.0）。不依赖车机 audio policy，也不改系统音量；开关即时生效。</string>
+    <string name="audio_ch_hicar_header">HiCar</string>
+    <string name="audio_ch_hicar_multibus">HiCar 多声道总线声明</string>
+    <string name="audio_ch_hicar_multibus_desc">默认开：向手机声明导航语音单独一路、走导航声道；关掉回到所有声音混在媒体一路。与首页 HiCar Tab 是同一处设置。</string>
+    <string name="audio_ch_carlife_header">CarLife（CarLife+）</string>
+    <string name="audio_ch_carlife_note">CarLife 协议本身分端口推三路音频，DPcar 默认已用三条独立 AudioTrack 播放：音乐走媒体用途（USAGE_MEDIA）、导航播报走导航用途（USAGE_ASSISTANCE_NAVIGATION_GUIDANCE）、语音助手走语音助手用途（安卓 8.0 以下回退媒体用途）。默认就是分开的，无需改动。</string>
+    <string name="audio_ch_carplay_header">CarPlay</string>
+    <string name="audio_ch_carplay_note">CarPlay 默认按流角色建独立音轨并映射各自用途：媒体（USAGE_MEDIA）、导航/提示（USAGE_ASSISTANCE_NAVIGATION_GUIDANCE）、电话（USAGE_VOICE_COMMUNICATION）、语音助手（USAGE_ASSISTANT）。默认即分声道，无需改动。</string>
+    <string-array name="audio_ch_stream_names">
+        <item>自动</item>
+        <item>系统音</item>
+        <item>铃声</item>
+        <item>媒体</item>
+        <item>闹钟</item>
+        <item>通知</item>
+        <item>蓝牙通话</item>
+        <item>强制系统音</item>
+        <item>拨号音</item>
+        <item>TTS</item>
+        <item>无障碍</item>
+        <item>厂商自定义</item>
+        <item>厂商自定义</item>
+        <item>厂商自定义</item>
+        <item>厂商自定义</item>
+        <item>厂商自定义</item>
+        <item>厂商自定义</item>
+        <item>厂商自定义</item>
+        <item>厂商自定义</item>
+        <item>厂商自定义</item>
+        <item>厂商自定义</item>
+    </string-array>
     <!-- 部分车机 Wi-Fi Direct 建不起数据链路（10008）：直连失败引导改车载热点（2026-12-17 用户要求）。 -->
     <string name="carlink_p2p_fail_notice">若 WLAN 直连无法连接，请改用车载热点模式。</string>
+    <string name="carlink_p2p_hint">需打开车机 WiFi，关闭车机热点；打开手机 WiFi，关闭手机热点；车机跟手机蓝牙需配对。</string>
     <string name="cast_res_changed">分辨率已切换，重新连接后生效</string>
     <!-- 热点控制工具分发（iCAR03，2026-11-17）：APK 内置 assets，点击即装/拉起。 -->
 
@@ -127,7 +189,7 @@
     <string name="mode_hint_carplay">苹果 CarPlay（iPhone 零安装）· 先在 iPhone「设置 → 蓝牙」与车机配对 · 车机没有 Wi-Fi Direct 时自动复用「车机热点」：请先在车机设置里打开热点，iPhone 连上该热点后即可发现车机 · MFi 认证由内置软件模拟</string>
     <string name="mode_switched">已切换到 %1$s</string>
     <string name="da_hint_carlife">CarLife+ USB 有线：插好数据线后点「打开投屏」，按手机提示操作；无需热点或配对码。投屏分辨率由手机 CarLife+ 组件控制，音频传输通道也在该组件内。OPPO 手机需到应用商店下载百度 CarLife+ 组件才可使用。</string>
-    <string name="da_hint_carlife_wireless">百度 CarLife+ 无线：本机 Wi-Fi 地址 %1$s。手机要连到同一个 Wi-Fi（或让车机连上手机热点），然后在手机端打开 CarLife+，它会往本机 UDP 7999 发广播，收到即自动连接。</string>
+    <string name="da_hint_carlife_wireless">百度 CarLife+ 无线：本机 Wi-Fi 地址 %1$s。手机与车机在同一个局域网即可（同一 Wi-Fi，或任一方开热点），连上后会自动打开投屏。</string>
 
     <!-- 2026-12-05 用户要求：设置拆成「通用设置」+「模式设置」（HiCar / CarLink / CarPlay 各自名下）。 -->
     <string name="da_general_settings">通用设置</string>

@@ -186,8 +186,8 @@ android {
         applicationId = "com.dpcar.app"
         minSdk = 16
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.1.7"
+        versionCode = 11
+        versionName = "0.2.0"
         setProperty(
             "archivesBaseName",
             if (floatingWindow) "DPcar-${versionName}_floating"

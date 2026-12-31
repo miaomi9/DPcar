@@ -1,5 +1,7 @@
 package com.andrerinas.openheadunit.main
 
+import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.text.Html
@@ -12,11 +14,17 @@ import androidx.fragment.app.Fragment
 import androidx.navigation.fragment.findNavController
 import com.andrerinas.openheadunit.R
 import com.google.android.material.appbar.MaterialToolbar
+import com.qplay.app.update.UpdatePromptController
 import java.util.Calendar
 
 class AboutFragment : Fragment() {
 
+    // 0.1.8：检查更新从设置列表移入关于页（设置左栏只剩「关于 DPcar」直达入口）。
+    private var updateController: UpdatePromptController? = null
+
     companion object {
+        /** true = 作为设置右栏内嵌页显示（隐藏自带顶栏与背景，不跳独立页面）。 */
+        const val ARG_INLINE = "inline"
         /** DPCar 仓库（GitHub）：源码、Issues 与 Release 都指向这里。 */
         private const val REPO_URL = "https://github.com/nuking303/DPcar"
         /** 问题反馈（GitHub Issues）。 */
@@ -30,10 +38,24 @@ class AboutFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
+        val inline = arguments?.getBoolean(ARG_INLINE) == true
         val toolbar = view.findViewById<MaterialToolbar>(R.id.toolbar)
-        toolbar.setNavigationOnClickListener {
-            findNavController().popBackStack()
+        if (inline) {
+            toolbar.visibility = View.GONE
+            view.setBackgroundResource(android.R.color.transparent)
+        } else {
+            toolbar.setNavigationOnClickListener {
+                findNavController().popBackStack()
+            }
         }
+
+        // 检查更新（复用统一的门禁/对话框实现）
+        updateController = UpdatePromptController(object : UpdatePromptController.Host {
+            override fun contextOrNull(): Context? = if (isAdded && view != null) requireContext() else null
+            override fun onUpdateStateChanged() = Unit
+            override fun launchIntent(intent: Intent) { startActivity(intent) }
+        })
+        view.findViewById<View>(R.id.about_check_update)?.setOnClickListener { updateController?.start() }
 
         val copyrightText = view.findViewById<TextView>(R.id.copyright_text)
         val currentYear = Calendar.getInstance().get(Calendar.YEAR)
@@ -61,6 +83,12 @@ class AboutFragment : Fragment() {
         sb.append(" · <a href=\"").append(REPO_URL).append("/blob/main/THIRD_PARTY_NOTICES.md\">THIRD_PARTY_NOTICES</a>\n")
         contentText.text = fromHtml(sb.toString())
         contentText.movementMethod = android.text.method.LinkMovementMethod.getInstance()
+    }
+
+    override fun onDestroyView() {
+        updateController?.release()
+        updateController = null
+        super.onDestroyView()
     }
 
     private fun fromHtml(html: String): Spanned {

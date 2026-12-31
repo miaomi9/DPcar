@@ -59,7 +59,7 @@ class Settings(private val context: Context) {
 
     /** 首页投屏模式（CarLink / CarLife / CarPlay），持久化跨重启保留。 */
     var projectionMode: String
-        get() = prefs.getString("projection_mode", ProjectionMode.CARLINK.name)!!
+        get() = prefs.getString("projection_mode", ProjectionMode.CARLIFE.name)!!
         set(value) {
             prefs.edit().putString("projection_mode", value).apply()
         }
@@ -868,23 +868,36 @@ class Settings(private val context: Context) {
         get() = lowendPrefs.getInt("cast_dpi", 0)
         set(value) { lowendPrefs.edit().putInt("cast_dpi", value.coerceIn(0, 640)).apply() }
 
-    /** 投屏视频编码：true=H.265/HEVC（更省带宽），false=H.264。默认开，车机解码吃力可关。 */
+    /** 投屏视频编码：true=H.265/HEVC（更省带宽），false=H.264。默认 H.264（兼容性优先），可切 H.265。 */
     var castHevc: Boolean
         get() = lowendPrefs.getBoolean("cast_hevc", com.qplay.app.DeviceProfiles.resolve(context).castHevcDefault)
         set(value) { lowendPrefs.edit().putBoolean("cast_hevc", value).apply() }
 
     /**
-     * 投屏分辨率档：0 = 2K（默认，协商画布等比放大到长边 2560，手机端按更高分辨率编码、
-     * 车机缩放显示）；1 = 1080p（长边 1920，面板原生直报）；2 = 720p（长边 1280，低带宽 /
+     * 投屏分辨率档：0 = 2K（协商画布等比放大到长边 2560，手机端按更高分辨率编码、
+     * 车机缩放显示）；1 = 1080p（默认，长边 1920，面板原生直报）；2 = 720p（长边 1280，低带宽 /
      * 低端车机降档用）。改档重连生效（会话内切换 = 断开当前会话）。与 castFps 同家（SDK init 时经
      * buildConfig 读取）。
      *
      * 键名带 2：初版 0=1080p/1=720p，砍 720p 换 2K 时改语义并换键，避免老安装里
      * 存的 1（=720p）被新语义误读成 1080p。与 IccoaManager.PREF_CAST_RESOLUTION 同字面量。
+     *
+     * 3 = 自定义（用 {@link #castCustomWidth} × {@link #castCustomHeight} 直接当画布，
+     * 只影响投屏画布，不影响应用界面；见 ScreenSizePolicy.customCanvas）。
      */
     var castResolution: Int
-        get() = lowendPrefs.getInt("cast_resolution2", 0)
-        set(value) { lowendPrefs.edit().putInt("cast_resolution2", value.coerceIn(0, 2)).apply() }
+        get() = lowendPrefs.getInt("cast_resolution2", 1)
+        set(value) { lowendPrefs.edit().putInt("cast_resolution2", value.coerceIn(0, 3)).apply() }
+
+    /** 自定义投屏分辨率-宽（仅 castResolution == 3 时生效，默认 1920）。 */
+    var castCustomWidth: Int
+        get() = lowendPrefs.getInt("cast_custom_w", 1920)
+        set(value) { lowendPrefs.edit().putInt("cast_custom_w", value).apply() }
+
+    /** 自定义投屏分辨率-高（仅 castResolution == 3 时生效，默认 720）。 */
+    var castCustomHeight: Int
+        get() = lowendPrefs.getInt("cast_custom_h", 720)
+        set(value) { lowendPrefs.edit().putInt("cast_custom_h", value).apply() }
 
     /**
      * 有线档打断自动恢复（2026-12-17）：微信提示音等把手机音乐暂停后，车机自动补发
@@ -1799,6 +1812,22 @@ class Settings(private val context: Context) {
     var usbLinkPreferred: Boolean
         get() = prefs.getBoolean("usb-link-preferred", com.qplay.app.DeviceProfiles.resolve(context).carlinkWiredDefault)
         set(value) = prefs.edit().putBoolean("usb-link-preferred", value).apply()
+
+    /**
+     * 新安装首次启动的通道初始化（2026-12-28 用户决策）：
+     * 全新安装（settings prefs 尚无任何键）显式写入 **CarLink USB 有线**，让老车机先走
+     * 最稳的有线档；老用户升级上来不静默切档，仍按原 profile 默认（无线）走。
+     * 一次性标记保证之后重启与用户手动切 Tab 都不再被覆盖。
+     */
+    fun seedFreshInstallDefaults() {
+        // 独立标记文件：避免在 settings 里加标记干扰「settings 原本是否为空」的判定。
+        val markerPrefs = context.getSharedPreferences("qplay_first_run", Context.MODE_PRIVATE)
+        if (markerPrefs.contains("seeded")) return
+        val fresh = prefs.all.isEmpty()
+        markerPrefs.edit().putBoolean("seeded", true).apply()
+        if (fresh) prefs.edit().putBoolean("usb-link-preferred", true).apply()
+        android.util.Log.i("QPlay", "首次启动通道初始化：fresh=$fresh -> CarLink 默认${if (fresh) "USB 有线" else "沿用原设置"}")
+    }
 
     /**
      * CarLife 通道：true = USB 有线（AOA），false = 无线（CarLife+ 同一局域网）。

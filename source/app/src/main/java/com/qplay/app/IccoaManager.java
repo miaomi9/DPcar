@@ -565,6 +565,28 @@ public class IccoaManager {
      * 拿全局最后一个事件做判断，这两种情况都会误判。
      */
     private volatile int musicFocus = AudioFocusPolicy.NO_EVENT;
+
+    /** CarLink 多声道分离运行时（声道号替换 + 导航播报软压低音乐）。默认开启，可在「设置 → 声道设置」改。 */
+    private final CarLinkAudioChannelController carLinkAudioChannels = new CarLinkAudioChannelController();
+    private volatile boolean carLinkAudioAttachLogged;
+
+    private void attachCarLinkAudioChannels() {
+        UCarAdapter a = adapter;
+        Context ctx = appCtx;
+        if (a == null || ctx == null) return;
+        CarLinkAudioPreferences prefs = new CarLinkAudioPreferences(ctx);
+        if (!prefs.separationEnabled()) {
+            carLinkAudioChannels.release();
+            return;
+        }
+        carLinkAudioChannels.attach(a, ctx, new CarLinkAudioChannelController.Logger() {
+            @Override public void log(String message) { IccoaManager.this.log(message); }
+        });
+        if (!carLinkAudioAttachLogged) {
+            carLinkAudioAttachLogged = true;
+            log("CarLink 多声道分离默认开启（音乐/导航/通知/电话分路；声道号与软压低可在设置 → 声道设置调整）");
+        }
+    }
     private volatile long musicFocusAt = 0L;
     /** 本轮已经补过几次「允许抢焦点」。 */
     private volatile int audioFocusStrikes = 0;
@@ -673,6 +695,7 @@ public class IccoaManager {
     private void primeBufferingFloors() {
         UCarAdapter a = adapter;
         if (a == null) return;
+        attachCarLinkAudioChannels();
         bufferingFloorAnnounced = new int[0];   // 新会话：每个音源都要重新报一次，便于上车逐条核对
         for (int typeValue : NonMusicBufferingPolicy.typesToPrime()) {
             UCarCommon.AudioType t = UCarCommon.AudioType.fromInt(typeValue);
@@ -2065,6 +2088,8 @@ public class IccoaManager {
      * 「有数据但没有焦点」这个静音分支上。
      */
     private void releaseAudio() {
+        carLinkAudioChannels.release();
+        carLinkAudioAttachLogged = false;
         cancelAudioFocusGuard();
         releaseRecoveryFocus();
         // 自持焦点同步归还：会话结束焦点还给系统（爱趣听档不会再被本应用压着，用户想切回随意）。
@@ -2405,14 +2430,12 @@ public class IccoaManager {
     private static final int MIN_SDK_FOR_NATIVE_LIBS = 23;
 
     /**
-     * 本进程是否 64 位。API 23+ 用 {@code Process.is64Bit()}；更低版本没有 64 位车机，按 32 位算。
-     * 同一台 64 位车机上，装了 v7a 包时这里也是 false —— 它反映的是「进程实际跑的位数」。
+     * 本进程是否 64 位（API 21/22 走 {@code /proc/self/maps} 判位，见
+     * {@link com.qplay.app.ProcessBitness}）。同一台 64 位车机上装了 v7a 包时返回 false ——
+     * 它反映的是「进程实际跑的位数」，不是设备支持的 ABI。
      */
     private static boolean isProcess64Bit() {
-        try {
-            if (android.os.Build.VERSION.SDK_INT >= 23) return android.os.Process.is64Bit();
-        } catch (Throwable ignored) { }
-        return false;
+        return com.qplay.app.ProcessBitness.is64Bit();
     }
 
     private void initSdk(UCarConfig config) {
@@ -3804,7 +3827,10 @@ public class IccoaManager {
             // PRE_REQUEST(0) 是 SDK 真的去申请焦点的那一刻，也就是一句话对应的播放器刚刚存在。
             // 在这里补一次水位：万一手机中途下发过更小的值把它盖回去，下一句就又被抬起来。
             // 表里没有的音源（音乐、通话）在 applyBufferingFloor 里直接返回，不会被碰。
-            if (focus == 0) applyBufferingFloor(type);
+            if (focus == 0) {
+                attachCarLinkAudioChannels();
+                applyBufferingFloor(type);
+            }
         }
 
         @Override
@@ -3842,6 +3868,32 @@ public class IccoaManager {
             // android.media.AudioAttributes 是 API 21 才有的类；老设备上保持既有行为（交回 SDK 默认）。
             if (android.os.Build.VERSION.SDK_INT < 21) return null;
             int t = type.getValue();
+            CarLinkAudioPreferences prefs = new CarLinkAudioPreferences(appCtx);
+            if (prefs.separationEnabled()) {
+                attachCarLinkAudioChannels();
+                CarLinkAudioChannelPolicy.Spec spec =
+                        CarLinkAudioChannelPolicy.specFor(t, prefs.toPolicyConfig(guidanceUsageOverride()));
+                if (spec == null) return null;
+                try {
+                    android.media.AudioAttributes playback = new android.media.AudioAttributes.Builder()
+                            .setUsage(spec.playbackUsage)
+                            .setContentType(spec.playbackContentType)
+                            .build();
+                    android.media.AudioAttributes focus = new android.media.AudioAttributes.Builder()
+                            .setUsage(spec.focusUsage)
+                            .setContentType(spec.focusContentType)
+                            .build();
+                    log("音源身份 " + type + "（分声道）：焦点(" + spec.focusGain + "," + spec.focusUsage + ","
+                            + spec.focusContentType + ") 键=" + spec.focusKey() + "，播放("
+                            + spec.playbackUsage + "," + spec.playbackContentType + ") 声道号="
+                            + (spec.isCustomChannel() ? spec.channelNumber + "号" : "自动"));
+                    return new UCarCommon.AudioAttributes(
+                            playback, focus, spec.focusGain, spec.streamType);
+                } catch (Throwable t2) {
+                    log("! 构造分声道音频属性失败（退回 SDK 默认）: " + t2);
+                    return null;
+                }
+            }
             AudioFocusAttributionPolicy.Spec spec =
                     AudioFocusAttributionPolicy.specFor(t, guidanceUsageOverride());
             if (spec == null) return null;
@@ -3941,13 +3993,12 @@ public class IccoaManager {
                 // 重新编码。此前从不声明，手机永远按固定方向编码 —— 车载热点模式下点「旋转显示」
                 // 只转了车机界面、手机仍按老方向推流，横屏画面被压进竖屏框里。
                 .setSupportRotation(true)
-                .setSupportHevc(castHevc());         // iCAR03: 默认 H.265/HEVC，更省带宽
-        // 频段策略（0.3.6 起）：
-        //   · 64 位车机：维持 iCAR03 行为 —— 5GHz 信道白名单全开（对齐 Carlink 默认集），
-        //     P2P 建链不锁 2.4G，手机端在列表内选最优信道。
-        //   · 32 位车机（低端老平台）：**默认 2.4G**，不下发 5G 白名单（不设即 SDK 默认 2.4G，
-        //     即 0.2.1 之前的行为）。这类车机 Wi-Fi 多为 2.4G-only 或 5G 射频很弱，5G 建链
-        //     失败会反复重连。设置里开「优先 5 GHz」（ask-five-ghz）才放开 5G。
+                .setSupportHevc(castHevc());         // 默认 H.264（兼容性优先），可切 H.265/HEVC
+        // 频段策略：**2.4G 优先**（32/64 位一致）——
+        //   · 默认不下发 5G 白名单（不设即 SDK 默认 2.4G）：老车机 / 低端 SoC 的 5G 射频弱、
+        //     5G 建链易反复失败，优先 2.4G 兼容面最广。
+        //   · 用户显式打开「优先 5 GHz」（ask-five-ghz）才放开 5G 白名单，与车载热点 /
+        //     ICCOA 5G 闸门共用同一个开关。
         //   · 顺序即优先级：开了「优先 149 信道」（askFiveGhzUpperBand）时 UNII-3 置前 ——
         //     手机按表内顺序挑第一个可用的，否则它总挑 36（实测落在 5180MHz）。
         if (!supportSoftAp && allow5gP2p()) {
@@ -3962,7 +4013,7 @@ public class IccoaManager {
             // 避免 SDK 在 AP 档里做任何 P2P 侧的频段动作。
             log("P2P 频段：车载热点模式不下发（热点频段由车机热点自己决定）");
         } else {
-            log("P2P 频段 = 仅 2.4G（32 位车机默认；设置开「优先 5 GHz」可放开）");
+            log("P2P 频段 = 2.4G 优先（默认；设置开「优先 5 GHz」可放开）");
         }
         cfgBuilder = cfgBuilder
                 .setSupportMic(true)
@@ -4096,13 +4147,27 @@ public class IccoaManager {
      * 与 castFps 同家，SDK init 时由 {@link #applyResolutionCap} 应用到画布。
      */
     private int castResolutionCap() {
-        int mode = 0;
+        int mode = 1;
         try {
-            mode = appCtx.getSharedPreferences(PREF_FILE, Context.MODE_PRIVATE).getInt(PREF_CAST_RESOLUTION, 0);
+            mode = appCtx.getSharedPreferences(PREF_FILE, Context.MODE_PRIVATE).getInt(PREF_CAST_RESOLUTION, 1);
         } catch (Throwable t) {
-            log("! 读 cast_resolution2 失败，按 2K 档处理: " + t);
+            log("! 读 cast_resolution2 失败，按 1080p 档处理: " + t);
         }
-        return mode == 1 ? 1920 : (mode == 2 ? 1280 : 2560);   // 0 = 2K（默认）；1 = 1080p；2 = 720p
+        return mode == 0 ? 2560 : (mode == 2 ? 1280 : 1920);   // 0 = 2K；1 = 1080p（默认）；2 = 720p；3 = 自定义（走 applyResolutionCap 专支）
+    }
+
+    /** 自定义投屏分辨率档（3）下用户填的 宽 × 高；非自定义档 / 读失败返回 {0,0}。 */
+    private int[] castCustomCanvas() {
+        try {
+            android.content.SharedPreferences p = appCtx.getSharedPreferences(PREF_FILE, Context.MODE_PRIVATE);
+            int mode = p.getInt(PREF_CAST_RESOLUTION, 1);
+            if (mode != 3) return new int[]{0, 0};
+            return ScreenSizePolicy.customCanvas(
+                    p.getInt(PREF_CAST_CUSTOM_W, 1920), p.getInt(PREF_CAST_CUSTOM_H, 720));
+        } catch (Throwable t) {
+            log("! 读自定义分辨率失败: " + t);
+            return new int[]{0, 0};
+        }
     }
 
     /**
@@ -4118,8 +4183,20 @@ public class IccoaManager {
      * <p>public：调用点跨包（MainActivity.startIcocaLink 在 com.andrerinas.openheadunit.main）。
      */
     public void applyResolutionCap() {
-        int target = castResolutionCap();
         if (screenW <= 0 || screenH <= 0) return;
+        // 自定义档（3）：用户填的宽×高直接当协商画布（只报给 SDK，不动应用界面）。
+        // 非法/越界值回退到 1080p 档逻辑，不至于把画布留成 0。
+        int[] custom = castCustomCanvas();
+        if (custom[0] > 0 && custom[1] > 0) {
+            if (screenW == custom[0] && screenH == custom[1]) return;
+            int oldW = screenW, oldH = screenH;
+            setScreenSize(custom[0], custom[1]);
+            log("投屏分辨率档 = 自定义 " + custom[0] + "x" + custom[1]
+                    + "：画布 " + oldW + "x" + oldH + " → " + screenW + "x" + screenH
+                    + "（仅投屏画布，不影响应用界面；改档需重连生效）");
+            return;
+        }
+        int target = castResolutionCap();
         int longSide = Math.max(screenW, screenH);
         if (longSide == target) return;
         if (longSide < target && com.qplay.app.DeviceProfiles.resolve(appCtx).getResolutionNoUpscale()) {
@@ -4143,13 +4220,12 @@ public class IccoaManager {
     /**
      * 是否向 SDK 下发 5GHz 信道白名单（即是否允许 P2P 走 5G）。
      *
-     * <p>64 位车机恒开（iCAR03 既有行为不变）；32 位车机默认关 —— 只在用户显式打开
+     * <p><b>默认 2.4G 优先</b>（32/64 位一致）：只在用户显式打开
      * 「优先 5 GHz」（{@code ask-five-ghz}，与热点频段 / 仅5G 闸门同一个开关）时才放开。
      * 热点（SoftAP）侧本来就按该开关选频段（见 {@code SoftApBandPolicy}，关 = 仅 2.4G），
-     * 这样 32 位车机上热点与 WLAN 直连默认都落在 2.4G。
+     * 这样热点与 WLAN 直连默认都落在 2.4G。
      */
     private boolean allow5gP2p() {
-        if (isProcess64Bit()) return true;
         try {
             return new com.andrerinas.openheadunit.utils.Settings(appCtx).getAskFiveGhz();
         } catch (Throwable t) {
@@ -4172,7 +4248,7 @@ public class IccoaManager {
 
     /**
      * 投屏视频编码偏好：true = H.265/HEVC（同画质更省带宽），false = H.264。
-     * 默认 **开**——iCAR03 实测可用（用户验证）；车机解码吃力可关（仅重启后生效）。
+     * 默认 **H.264**（兼容性优先，老车机 HEVC 解码易黑屏）；需要省带宽可切 H.265（仅重建 config 后生效）。
      */
     private boolean castHevc() {
         boolean defHevc = com.qplay.app.DeviceProfiles.resolve(appCtx).getCastHevcDefault();
@@ -4189,10 +4265,14 @@ public class IccoaManager {
     /**
      * {@link #castResolutionCap} 的偏好键（mi_auto_lowend，与 cast_fps 同家）。
      *
-     * <p>键名带 2：初版 0=1080p/1=720p，砍 720p 换 2K（默认）时改了语义并换键，
-     * 避免老安装里存的 1（=720p）被新语义误读成 1080p。与 Settings.castResolution 同字面量。
+     * <p>键名带 2：初版 0=1080p/1=720p，砍 720p 换 2K 时改了语义并换键，
+     * 避免老安装里存的 1（=720p）被新语义误读成 1080p。现语义 0=2K / 1=1080p（默认）/ 2=720p，
+     * 与 Settings.castResolution 同字面量。
      */
     private static final String PREF_CAST_RESOLUTION = "cast_resolution2";
+    /** 自定义投屏分辨率的宽/高偏好键（与 Settings.castCustomWidth/Height 同键同文件，仅档位 3 生效）。 */
+    private static final String PREF_CAST_CUSTOM_W = "cast_custom_w";
+    private static final String PREF_CAST_CUSTOM_H = "cast_custom_h";
 
     /**
      * 建链方式：{@code p2p}（默认）/ {@code ap}。

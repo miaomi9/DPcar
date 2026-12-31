@@ -7,6 +7,8 @@ import android.content.Context
 import android.os.Build
 import android.util.DisplayMetrics
 import android.view.WindowManager
+import com.andrerinas.openheadunit.carlife.CarLifeBtPresence
+import com.andrerinas.openheadunit.carlife.CarLifeManager
 import com.andrerinas.openheadunit.utils.DiagnosticJournal
 import com.andrerinas.openheadunit.utils.LogFilesHelper
 import com.andrerinas.openheadunit.utils.Settings
@@ -17,7 +19,7 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
- * 「查看设备信息」页的数据源。
+ * 「设备信息和日志」页的数据源。
  *
  * <p>0.3.10：用户反馈车机「装得上但打开就崩溃」时，开发者需要一份能一眼看清兼容性的
  * 快照。这份报表刻意做成**纯文本、可复制、可分享、可截图**，不落盘、不含任何凭据
@@ -34,7 +36,9 @@ object DeviceInfoReport {
      * <p>CarLink 页是原来的全量报告（整机画像 + ICCOA 日志）；CarPlay / HiCar 页各自
      * 只放该协议的实时状态摘要 —— 报障时先切到对应页，截图一张就够。
      */
+    /** 页签顺序与首页模式卡一致：CarLife / CarLink / CarPlay / HiCar。 */
     enum class Page(val label: String) {
+        CARLIFE("CarLife"),
         CARLINK("CarLink"),
         CARPLAY("CarPlay"),
         HICAR("HiCar"),
@@ -51,8 +55,9 @@ object DeviceInfoReport {
     /** 连接诊断最多带多少行（设备信息整体保持可截图/可复制）。 */
     private const val CONNECTION_PREVIEW_LINES = 30
 
-    fun build(context: Context, page: Page = Page.CARLINK): String = when (page) {
+    fun build(context: Context, page: Page = Page.CARLIFE): String = when (page) {
         Page.CARLINK -> buildCarLink(context)
+        Page.CARLIFE -> buildCarLife(context)
         Page.CARPLAY -> buildCarPlay(context)
         Page.HICAR -> buildHiCar(context)
     }
@@ -67,11 +72,10 @@ object DeviceInfoReport {
             sb.append('\n').append("[").append(title).append("]\n")
         }
 
-        val process64 = try {
-            Build.VERSION.SDK_INT >= 23 && android.os.Process.is64Bit()
-        } catch (t: Throwable) {
-            false
-        }
+        // 原生库实况：直接读 nativeLibraryDir 里每个 .so 的 ELF 头，判定实际装载的是
+        // 32 位还是 64 位库 —— 这比 Build.SUPPORTED_ABIS 更能反映「这台车到底跑哪套」。
+        val nativeDir = try { app.applicationInfo.nativeLibraryDir } catch (t: Throwable) { null }
+        val process64 = ProcessBitness.is64Bit(nativeDir)
         val abis = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             Build.SUPPORTED_ABIS.joinToString(",")
         } else {
@@ -79,9 +83,6 @@ object DeviceInfoReport {
             "${Build.CPU_ABI},${Build.CPU_ABI2}"
         }
 
-        // 原生库实况：直接读 nativeLibraryDir 里每个 .so 的 ELF 头，判定实际装载的是
-        // 32 位还是 64 位库 —— 这比 Build.SUPPORTED_ABIS 更能反映「这台车到底跑哪套」。
-        val nativeDir = try { app.applicationInfo.nativeLibraryDir } catch (t: Throwable) { null }
         val nativeLibs = try {
             nativeDir?.let { File(it).listFiles { f -> f.name.endsWith(".so") }?.toList() }
                 ?.sortedBy { it.name } ?: emptyList()
@@ -130,6 +131,7 @@ object DeviceInfoReport {
         line("sdkAdvertise", statusLine(BleAdvertiseStatus.sdkResult, BleAdvertiseStatus.sdkResultAt))
         line("hotspotGateNow", bridge?.hotspotGateNoteNow() ?: "pass")
         line("transport", if (ApReusePrefs.transport(app) == "ap") "车载热点 (AP)" else "WLAN 直连 (P2P)")
+        DeviceProfiles.mismatchWarning(app)?.let { line("profileWarning", it) }
         line("next", "详情看下方 BLE / Compatibility / USB 各区块；或「复制全部」发群")
 
         section("App")
@@ -137,10 +139,20 @@ object DeviceInfoReport {
         line("package", app.packageName)
         line("buildType", if (com.andrerinas.openheadunit.BuildConfig.DEBUG) "debug" else "release")
         line("profile", DeviceProfiles.currentLabel(app))
+        // 投屏画布档（只影响报给 SDK 的协商画布，不影响应用界面）：分诊「画面被拉伸」先看这行。
+        line("castRes", try {
+            val s = Settings(app)
+            when (s.castResolution) {
+                1 -> "1080p（长边 1920）"
+                2 -> "720p（长边 1280）"
+                3 -> "自定义 ${s.castCustomWidth}x${s.castCustomHeight}（仅投屏画布）"
+                else -> "2K（长边 2560）"
+            }
+        } catch (t: Throwable) { "? ($t)" })
         line(
             "adbPort",
-            AdbPort.resolve().toString() +
-                if (AdbPort.isWirelessDebugging()) "（无线调试动态端口，读不到，仅默认 5555）" else ""
+            AdbPort.resolveOrNull()?.toString()
+                ?: "unavailable（无线调试动态端口普通应用读不到，请到开发者选项→无线调试查看）"
         )
 
         section("System")
@@ -196,7 +208,28 @@ object DeviceInfoReport {
         line("wifi", P2pSelfHeal.wifiStateText(app))
         line("p2pFeature", P2pSelfHeal.p2pFeatureText(app))
         line("p2pGroup", P2pSelfHeal.groupText())
+        // 无线建链的第二个前提（AP 复用 / TS7 AP 兜底都要求热点开着且凭据已填）：
+        // 实测 AP 模式报 10008 时最常见的就是 Wi-Fi/热点没开或凭据为空，报告必须一眼看到。
+        line("hotspot", try {
+            when (CarHotspotStatus.probe(app)) {
+                HotspotState.ENABLED -> "on"
+                HotspotState.DISABLED -> "off"
+                HotspotState.UNKNOWN -> "unknown"
+            }
+        } catch (t: Throwable) {
+            "unknown"
+        })
+        line("apCred", if (ApReusePrefs.isValidSsid(ApReusePrefs.ssid(app))
+                && ApReusePrefs.isValidPassphrase(ApReusePrefs.password(app))) "ok" else "missing")
         line("wifiHint", "P2P 要求 Wi-Fi 已开 + 车机热点关闭 + 不同时连别的 Wi-Fi；开启对应车型 profile 后无线失败会自动清残留组")
+        line("wirelessReq", "无线能力要求：最低系统版本大于 5.1（建议 Android 6.0+），且车机具备 WiFi 直连、蓝牙/BLE 广播；不支持请勿反馈，请改用 USB 有线")
+        // 一眼结论：把「系统版本 / Wi-Fi / 蓝牙」三个硬前提合成一行，避免群里对着 10003 反复排错。
+        line("wirelessVerdict", when {
+            Build.VERSION.SDK_INT < 23 -> "UNSUPPORTED (API<23 低于无线最低要求 → 改用 USB 有线)"
+            !wmEnabled(app) -> "BLOCKED (Wi-Fi 射频关闭 → 先开 Wi-Fi，否则 P2P 必报 10003)"
+            !btEnabled(app) -> "BLOCKED (蓝牙关闭 → 先开蓝牙，否则 BLE 广播发现不到车机)"
+            else -> "READY (系统/Wi-Fi/蓝牙前提齐备)"
+        })
 
         section("Compatibility verdict")
         line("sdkInit", if (Build.VERSION.SDK_INT >= 23) "ALLOWED (API>=23)"
@@ -204,13 +237,14 @@ object DeviceInfoReport {
         // init 结果已提到顶部速览（sdkInitResult），此处不再重复。
         line("base64Shim", if (Build.VERSION.SDK_INT < 26) "ACTIVE (API<26: java.util.Base64 compat)"
                 else "not needed (API>=26)")
-        line("p2p5g", if (process64) "allowed (64-bit process)" else "2.4G only (32-bit process)")
+        val want5g = try { Settings(app).askFiveGhz } catch (_: Throwable) { false }
+        line("p2p5g", if (want5g) "5G 白名单已放开（用户开「优先 5 GHz」）" else "2.4G 优先（默认）")
         line("nativeLibs", when {
             !libsOk -> "MISSING -> SDK init will fail"
             bitnessMatch != "OK" -> "MISMATCH -> check installed ABI variant"
             else -> "OK"
         })
-        line("hint", "SDK init needs API 23+ (API<23 via atfork shim); API<26 uses Base64 shim; 32-bit forces 2.4G.")
+        line("hint", "SDK init needs API 23+ (API<23 via atfork shim); API<26 uses Base64 shim; 2.4G preferred by default, opt-in 5G via settings.")
 
         section("USB")
         // 0.7.16（QQ 群报障「OPPO 车联有线死活检测不到」，用户反证同车同口的 CarPlay 与魔改版
@@ -239,7 +273,10 @@ object DeviceInfoReport {
             System.loadLibrary("usbio")
             "OK"
         } catch (t: Throwable) {
-            "FAIL (${t.javaClass.simpleName}) -> 有线档降级为不可用"
+            // 带上 dlopen 的真实原因（如 cannot locate symbol __aeabi_memcpy），
+            // 否则报表只写 UnsatisfiedLinkError，无法区分老 libc 缺符号与 ELF hash 损坏。
+            val detail = t.message?.replace('\n', ' ')?.take(120)?.trim().orEmpty()
+            "FAIL (${t.javaClass.simpleName}${if (detail.isEmpty()) "" else ": $detail"}) -> 有线档降级为不可用"
         })
         line("plugMonitor", UsbPlugMonitor.registeredAt.let { at ->
             if (at > 0L) "registered @" + SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(at))
@@ -286,11 +323,26 @@ object DeviceInfoReport {
             crashDir?.listFiles { f -> f.name.startsWith("crash-") && f.name.endsWith(".txt") }
                 ?.sortedByDescending { it.lastModified() } ?: emptyList()
         } catch (t: Throwable) { emptyList() }
-        line("crashReports", crashes.size)
-        if (crashes.isEmpty()) {
-            line("note", "no crash report recorded")
+        // 2026-12-27：CrashCollector 最多保留 5 份，旧版本崩溃会一直占着「Last crash」，
+        // 看起来像当前版本还在崩（实测 0.9.10 报告里挂着 0.7.18 的 11 天前堆栈）。
+        // 只把**当前版本**的崩溃计入 crashReports 并附堆栈；历史文件单独列一行供排查。
+        val currentVersionLabel = "$versionName ($versionCode)"
+        fun crashVersion(file: File): String? = try {
+            file.useLines { seq ->
+                seq.firstOrNull { it.startsWith("version") && it.contains(':') }
+                    ?.substringAfter(':')?.trim()
+            }
+        } catch (_: Throwable) { null }
+        val currentCrashes = crashes.filter { crashVersion(it) == currentVersionLabel }
+        line("crashReports", currentCrashes.size)
+        if (currentCrashes.isEmpty()) {
+            line("newest", "none (当前版本无崩溃)")
+            val historic = crashes.firstOrNull()
+            if (historic != null) {
+                line("oldCrashFiles", "${crashes.size} 份历史版本崩溃，最新 ${historic.name} (${crashVersion(historic) ?: "?"})，非当前版本")
+            }
         } else {
-            val newest = crashes.first()
+            val newest = currentCrashes.first()
             line("newest", newest.name)
             sb.append('\n')
             val content = try { newest.readText(Charsets.UTF_8) } catch (t: Throwable) { "(unreadable)" }
@@ -362,18 +414,22 @@ object DeviceInfoReport {
             }
         }
 
-        // SDK 自己的日志行（EasyLog 前缀 UCar_ / easylog_）：init 失败这类死因行会被
-        // 连接行顶出尾部预览 —— 单独 grep 一节放报告尾部，init 现场直接可见。
-        // SDK 自己的日志行（EasyLog 前缀 UCar_ / easylog_）+ 我们自己的 init 链路行
-        // （qatfork 加载 / 配置构造 / getInstance / onInit 回调 / init 挂起看门狗）：
-        // init 现场完整可见，不被连接行顶掉。
+        // SDK 自己的日志行 + 我们自己的 init / Wi-Fi 建组链路行：死因行会被连接行顶出尾部预览，
+        // 单独 grep 一节放报告尾部，让 init 与无线组网现场直接可见。
+        // （qatfork 加载 / 配置构造 / getInstance / onInit 回调 / init 挂起看门狗），
+        // 以及 Wi-Fi 建组失败现场（createGroup onFailure / need wait tether closed / 热点互斥）：
+        // init 与无线组网现场完整可见，不被连接行顶掉。
         val sdkHits = try {
             DiagnosticJournal.recentSnapshot().map(::formatJournalLine)
                 .filter { l -> l.contains("UCar_") || l.contains("easylog_") || l.contains("UCarProtocol")
+                        || l.contains("WifiP2p") || l.contains("WifiAp") || l.contains("createGroup")
+                        || l.contains("need wait tether") || l.contains("stopTethering")
                         || l.contains("qatfork") || l.contains("shim") || l.contains("加载失败")
                         || l.contains("配置构造") || l.contains("getInstance") || l.contains("onInit")
-                        || l.contains("SDK init") || l.contains("启动（ICCOA") }
-                .takeLast(16)
+                        || l.contains("SDK init") || l.contains("启动（ICCOA")
+                        || l.contains("SDK 日志采集中断") || l.contains("SDK 日志采集已停止")
+                        || l.contains("SDK 日志采集启动失败") }
+                .takeLast(24)
         } catch (t: Throwable) { emptyList() }
         if (sdkHits.isNotEmpty()) {
             section("SDK journal lines (init 现场)")
@@ -398,6 +454,59 @@ object DeviceInfoReport {
         sb.append('\n').append("--- end of device info ---\n")
         // 页脚结论回显：小屏翻页拍不全时，拍到哪都能看到结论（顶部 Quick verdict 同源）。
         sb.append("[结论速记] ").append(verdictLine).append('\n')
+        return sb.toString()
+    }
+
+    /**
+     * CarLife 页（2026-12-29 用户要求补上）：CarLifeManager 的实时状态 + 蓝牙 HFP 唤醒 +
+     * 本机局域网地址 + 最近 CarLife 日志。
+     */
+    private fun buildCarLife(context: Context): String {
+        val app = context.applicationContext
+        val sb = StringBuilder()
+        fun line(key: String, value: Any?) {
+            sb.append(key.padEnd(16)).append(": ").append(value?.toString() ?: "-").append('\n')
+        }
+        fun section(title: String) {
+            sb.append('\n').append("[").append(title).append("]\n")
+        }
+
+        compactHead(app, Page.CARLIFE, sb)
+
+        val wired = try { Settings(app).carlifeWired } catch (t: Throwable) { false }
+        section("CarLife 会话")
+        line("mode", if (wired) "USB 有线 (AOA)" else "无线 (CarLife+)")
+        val active = try { CarLifeManager.isSessionActive() } catch (t: Throwable) { null }
+        val wireless = try { CarLifeManager.isWirelessMode() } catch (t: Throwable) { null }
+        val st = try { CarLifeManager.state.value } catch (t: Throwable) { null }
+        line("sessionActive", active ?: "unknown")
+        line("wireless", wireless ?: "unknown")
+        line("connected", st?.connected ?: "unknown")
+        line("waitingVideo", st?.waitingVideo ?: "-")
+        line("progress", st?.progress ?: "-")
+        line("failed", st?.failed ?: "-")
+        line("status", st?.message?.ifEmpty { "-" } ?: "-")
+        line("projectionShown", try { CarLifeManager.projectionShown } catch (t: Throwable) { "-" })
+        line("btPresence", try { CarLifeBtPresence.statusText() } catch (t: Throwable) { "unknown" })
+        line("localIp", try {
+            com.andrerinas.openheadunit.utils.NetworkAddresses.stationIpv4(app)
+                ?: "unavailable（未连 Wi-Fi）"
+        } catch (t: Throwable) { "unknown" })
+        line("hint", "无线前提：蓝牙已配对 + 同一局域网 + 手机已装 CarLife+ 组件；首次需在手机 Car+「无线连接 百度CarLife+」手动连一次")
+
+        // 最近日志：CarLife 问题就看这一段（协议握手、扫描、HFP 唤醒、解码/音频统计都在里面）。
+        section("CarLife 最近日志")
+        val entries = ProtocolLog.snapshot(ProtocolLog.Proto.CARLIFE, LOG_TAIL_LINES)
+        if (entries.isEmpty()) {
+            line("note", "本进程还没有 CarLife 日志（没连接过，或这一路日志读不到）")
+        } else {
+            entries.forEach { sb.append(it).append('\n') }
+        }
+        line("source", if (ProtocolLog.logcatReading) "logcat(本进程) + 进程内日志环" else "进程内日志环（logcat 不可用）")
+        line("logDir", try { LogFilesHelper.resolveLogDirectory(app)?.absolutePath ?: "unknown" } catch (t: Throwable) { "unknown" })
+        line("hint", "完整日志（含后台线程栈）看 logcat 标签 CarLifeManager / CarLife+ / CarLifeBt")
+
+        sb.append('\n').append("--- end of device info ---\n")
         return sb.toString()
     }
 
@@ -535,11 +644,9 @@ object DeviceInfoReport {
         val versionCode = if (pkg != null) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pkg.longVersionCode else @Suppress("DEPRECATION") pkg.versionCode.toLong()
         } else -1L
-        val process64 = try {
-            Build.VERSION.SDK_INT >= 23 && android.os.Process.is64Bit()
-        } catch (t: Throwable) {
-            false
-        }
+        val process64 = ProcessBitness.is64Bit(
+            try { app.applicationInfo.nativeLibraryDir } catch (_: Throwable) { null }
+        )
         val abis = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             Build.SUPPORTED_ABIS.joinToString(",")
         } else {
@@ -555,7 +662,7 @@ object DeviceInfoReport {
             .append(" (API ").append(Build.VERSION.SDK_INT).append(") | ").append(Build.DISPLAY).append('\n')
         sb.append("Hardware".padEnd(16)).append(": ").append(Build.MODEL)
             .append(" / ").append(Build.PRODUCT).append('\n')
-        sb.append("next".padEnd(16)).append(": 整机画像 / BLE / Wi-Fi / USB 全量数据在 CarLink 页\n")
+        sb.append("next".padEnd(16)).append(": 整机画像 / BLE / Wi-Fi / USB 全量数据在 CarLink 页；反馈只接受日志（复制/分享/扫码）\n")
     }
 
     /**
@@ -681,6 +788,20 @@ object DeviceInfoReport {
         if (result == null) return "no record yet"
         val time = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(at))
         return "$result @$time"
+    }
+
+    private fun wmEnabled(context: Context): Boolean = try {
+        (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager)
+            ?.isWifiEnabled ?: false
+    } catch (_: Throwable) {
+        false
+    }
+
+    private fun btEnabled(context: Context): Boolean = try {
+        (context.applicationContext.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager)
+            ?.adapter?.isEnabled ?: false
+    } catch (_: Throwable) {
+        false
     }
 
     /** 只读 ELF 头 5 字节，判断 so 是 32/64 位，避免把整个库读进内存。 */

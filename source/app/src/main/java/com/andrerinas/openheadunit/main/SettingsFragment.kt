@@ -47,7 +47,6 @@ import com.andrerinas.openheadunit.utils.SettingsBackupManager
 import com.andrerinas.openheadunit.utils.AppPermissions
 import com.andrerinas.openheadunit.utils.DialogUtils
 import com.qplay.app.floating.FloatingBallService
-import com.qplay.app.update.UpdatePromptController
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -72,28 +71,23 @@ class SettingsFragment : Fragment() {
     // Debounced auto-save job; cancelled on destroy to avoid leaks.
     private var saveJob: Job? = null
 
-    // Basic/Advanced tab + search state (Feature A)
-    private enum class SettingsTier { BASIC, ADVANCED }
-    private var settingsTabGroup: com.google.android.material.button.MaterialButtonToggleGroup? = null
+    // 搜索状态（0.1.8 起不再分基本/高级页签，统一展示全部可生效设置）
     private var searchInput: com.google.android.material.textfield.TextInputEditText? = null
-    private var activeTab: SettingsTier = SettingsTier.BASIC
     private var searchQuery: String = ""
     // 0.1.0：左栏分类导航 + 右栏单分类列表（方案 A+）
     private var selectedCategoryId: String? = null
     private var categoryNav: LinearLayout? = null
     private var categoryTitleView: TextView? = null
     private var categoryCountView: TextView? = null
+    // 左栏直达项（声音设置 / 关于 DPcar）：点开在右栏内嵌显示，不跳独立页面
+    private var inlinePage: String? = null
+    private var inlineContainer: android.widget.FrameLayout? = null
+    private var paneHeaderView: View? = null
+    private var bottomBarView: View? = null
+    private var inlineFragmentTag: String? = null
     private data class CategoryInfo(val id: String, val titleRes: Int, val count: Int)
     // The complete, unfiltered list built by updateSettingsList(); rendering filters this.
     private var fullSettingsList: List<SettingItem> = emptyList()
-
-    // Curated everyday options shown in the Basic tab. Advanced shows everything.
-    // Wireless items here only appear in Basic when the user connects wirelessly (see filterSettings).
-    private val basicSettingIds = setOf(
-        "staticBSSID", "appLanguage", "autoStartSettings", "autoConnectSettings", "resolution",
-        "viewMode", "screenOrientation", "fpsLimit", "musicViaBluetooth", "enableAudioSink", "micSettings", "audioVolumeOffsets",
-        "keymap"
-    )
 
     // Local state to hold changes before saving
     private var pendingUseGps: Boolean? = null
@@ -164,7 +158,6 @@ class SettingsFragment : Fragment() {
     private var pendingStorageAction: (() -> Unit)? = null
 
     // 0.1.0：设置直接进入本页（预览 A+ 版式），原设置根页的「悬浮球」权限回跳在此处理。
-    private var updateController: UpdatePromptController? = null
     private val floatingOverlayLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         val ctx = context ?: return@registerForActivityResult
         val granted = AppPermissions.isOverlayGranted(ctx)
@@ -304,12 +297,9 @@ class SettingsFragment : Fragment() {
         categoryNav = view.findViewById(R.id.settingsCategoryNav)
         categoryTitleView = view.findViewById(R.id.settingsCategoryTitle)
         categoryCountView = view.findViewById(R.id.settingsCategoryCount)
-        updateController = UpdatePromptController(object : UpdatePromptController.Host {
-            override fun contextOrNull(): Context? = if (isAdded && view != null) requireContext() else null
-            override fun onUpdateStateChanged() = Unit
-            override fun launchIntent(intent: Intent) { startActivity(intent) }
-        })
-
+        inlineContainer = view.findViewById(R.id.settingsInlineContainer)
+        paneHeaderView = view.findViewById(R.id.settingsPaneHeader)
+        bottomBarView = view.findViewById(R.id.settingsBottomBar)
         setupTabsAndSearch(view)
 
         updateSettingsList()
@@ -813,22 +803,6 @@ class SettingsFragment : Fragment() {
             onClick = { _ ->
                 try {
                     findNavController().navigate(R.id.action_settingsFragment_to_deviceInfoFragment)
-                } catch (_: Exception) { }
-            }
-        ))
-        items.add(SettingItem.SettingEntry(
-            stableId = "appCheckUpdate",
-            nameResId = R.string.check_update,
-            value = getString(R.string.check_update_desc),
-            onClick = { _ -> updateController?.start() }
-        ))
-        items.add(SettingItem.SettingEntry(
-            stableId = "appAbout",
-            nameResId = R.string.about_title,
-            value = "DPcar " + BuildConfig.VERSION_NAME,
-            onClick = { _ ->
-                try {
-                    findNavController().navigate(R.id.action_settingsFragment_to_aboutFragment)
                 } catch (_: Exception) { }
             }
         ))
@@ -2084,21 +2058,12 @@ class SettingsFragment : Fragment() {
         // 「信息」分类（检查更新 / 设备信息 / 关于）已移除：设置根页本来就有这三张
         // 独立卡片，这里再列一遍是重复入口（2026-12-13 用户要求去重）。
 
-        fullSettingsList = items
+        fullSettingsList = regroupSettingsItems(items)
         renderSettings(scrollState)
     }
 
     private fun setupTabsAndSearch(view: View) {
-        settingsTabGroup = view.findViewById(R.id.settingsTabGroup)
         searchInput = view.findViewById(R.id.settingsSearch)
-
-        settingsTabGroup?.check(if (activeTab == SettingsTier.BASIC) R.id.tabBasic else R.id.tabAdvanced)
-        settingsTabGroup?.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (!isChecked) return@addOnButtonCheckedListener
-            activeTab = if (checkedId == R.id.tabAdvanced) SettingsTier.ADVANCED else SettingsTier.BASIC
-            selectedCategoryId = null
-            renderSettings()
-        }
 
         searchInput?.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -2126,11 +2091,18 @@ class SettingsFragment : Fragment() {
     }
 
     private fun renderSettings(scrollState: android.os.Parcelable? = null) {
-        // While searching, the tab has no effect (search spans both tiers), so hint that.
-        settingsTabGroup?.isEnabled = searchQuery.isBlank()
         val tierItems = filterSettings(fullSettingsList)
         val categories = categoriesOf(tierItems)
         val searching = searchQuery.isNotBlank()
+        val inline = inlinePage
+        if (inline != null) {
+            // 直达项：右栏内嵌显示对应页面（不跳独立页面），左栏保持分类列表并高亮该项。
+            selectedCategoryId = null
+            bindCategoryNav(categories, null)
+            showInlinePage(inline)
+            return
+        }
+        hideInlinePage()
         var selected = selectedCategoryId
         if (!searching && categories.none { it.id == selected }) {
             selected = categories.firstOrNull()?.id
@@ -2168,6 +2140,43 @@ class SettingsFragment : Fragment() {
         }
     }
 
+    /** 右栏内嵌页（声音设置 / 关于 DPcar）：隐藏列表头、设置列表与底栏，显示内嵌容器并挂子 Fragment。 */
+    private fun showInlinePage(page: String) {
+        paneHeaderView?.visibility = View.GONE
+        settingsRecyclerView?.visibility = View.GONE
+        bottomBarView?.visibility = View.GONE
+        inlineContainer?.visibility = View.VISIBLE
+        val tag = "inline_$page"
+        if (inlineFragmentTag == tag && childFragmentManager.findFragmentByTag(tag) != null) return
+        inlineFragmentTag = tag
+        runCatching {
+            for (f in childFragmentManager.fragments) {
+                childFragmentManager.beginTransaction().remove(f).commitAllowingStateLoss()
+            }
+            val args = Bundle().apply { putBoolean(AboutFragment.ARG_INLINE, true) }
+            val frag: Fragment = if (page == "about") AboutFragment() else AudioChannelSettingsFragment()
+            frag.arguments = args
+            childFragmentManager.beginTransaction()
+                .replace(R.id.settingsInlineContainer, frag, tag)
+                .commitAllowingStateLoss()
+        }
+    }
+
+    private fun hideInlinePage() {
+        inlineContainer?.visibility = View.GONE
+        paneHeaderView?.visibility = View.VISIBLE
+        settingsRecyclerView?.visibility = View.VISIBLE
+        bottomBarView?.visibility = View.VISIBLE
+        if (inlineFragmentTag != null) {
+            inlineFragmentTag = null
+            runCatching {
+                for (f in childFragmentManager.fragments) {
+                    childFragmentManager.beginTransaction().remove(f).commitAllowingStateLoss()
+                }
+            }
+        }
+    }
+
     /** 从页签/搜索过滤后的列表统计每个分类实际可见的条目数（分类标题本身不算）。 */
     private fun categoriesOf(items: List<SettingItem>): List<CategoryInfo> {
         val out = mutableListOf<CategoryInfo>()
@@ -2201,7 +2210,63 @@ class SettingsFragment : Fragment() {
         val ink = ContextCompat.getColor(ctx, R.color.da_text)
         val muted = ContextCompat.getColor(ctx, R.color.da_muted)
         // 分类少（基本页签 4~6 项）时等分撑满左栏（同预览）；分类多（高级 12+ 项）时固定 58dp 行高并可滚动。
-        val fill = categories.size in 1..7
+        val totalRows = categories.size + 2 // +2 = 左栏两个直达入口：「声音设置」「关于 DPcar」
+        val fill = totalRows in 1..7
+
+        // 直达入口行（不是分类；点开在右栏内嵌显示对应页面，不跳独立页面；避免套壳）
+        fun addDirectRow(id: String, iconRes: Int, title: String, subtitle: String, onClick: () -> Unit) {
+            val active = inlinePage == id
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setBackgroundResource(R.drawable.bg_nav_item)
+                isSelected = active
+                setPadding(dp(14), dp(6), dp(12), dp(6))
+                layoutParams = if (fill) LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+                ).apply { bottomMargin = dp(6) } else LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(58)
+                ).apply { bottomMargin = dp(6) }
+                setOnClickListener { onClick() }
+            }
+            val tile = FrameLayout(ctx).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(12) }
+                setBackgroundResource(if (active) R.drawable.bg_nav_tile_on else R.drawable.bg_nav_tile)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            tile.addView(ImageView(ctx).apply {
+                layoutParams = FrameLayout.LayoutParams(dp(21), dp(21), android.view.Gravity.CENTER)
+                setImageResource(iconRes)
+                setColorFilter(if (active) android.graphics.Color.WHITE else muted)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            })
+            row.addView(tile)
+            val texts = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            texts.addView(TextView(ctx).apply {
+                text = title
+                textSize = 17f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(if (active) accent else ink)
+                maxLines = 1
+            })
+            texts.addView(TextView(ctx).apply {
+                text = subtitle
+                textSize = 12f
+                setTextColor(muted)
+                maxLines = 1
+            })
+            row.addView(texts)
+            row.addView(TextView(ctx).apply {
+                text = "\u203A"
+                textSize = 18f
+                setTextColor(if (active) accent else 0xFFB4BFCE.toInt())
+            })
+            nav.addView(row)
+        }
+
         categories.forEach { cat ->
             val active = cat.id == selectedId
             val row = LinearLayout(ctx).apply {
@@ -2219,7 +2284,8 @@ class SettingsFragment : Fragment() {
                     dp(58)
                 ).apply { bottomMargin = dp(6) }
                 setOnClickListener {
-                    if (selectedCategoryId != cat.id) {
+                    if (selectedCategoryId != cat.id || inlinePage != null) {
+                        inlinePage = null
                         selectedCategoryId = cat.id
                         renderSettings()
                     }
@@ -2260,6 +2326,34 @@ class SettingsFragment : Fragment() {
                 setTextColor(if (active) accent else 0xFFB4BFCE.toInt())
             })
             nav.addView(row)
+            if (cat.id == "display") {
+                // 声音设置：独立直达入口（进「声道设置」页），不再套一层只含单条目的分类壳。
+                addDirectRow(
+                    "sound",
+                    R.drawable.ic_set_audio,
+                    getString(R.string.category_sound),
+                    getString(R.string.sound_settings_sub),
+                ) {
+                    if (inlinePage != "sound") {
+                        inlinePage = "sound"
+                        selectedCategoryId = null
+                        renderSettings()
+                    }
+                }
+            }
+        }
+        // 关于 DPcar：独立直达入口（不再放进「应用」分类，也不套分类壳）
+        addDirectRow(
+            "about",
+            R.drawable.ic_set_about,
+            getString(R.string.about_title),
+            getString(R.string.version) + " " + BuildConfig.VERSION_NAME,
+        ) {
+            if (inlinePage != "about") {
+                inlinePage = "about"
+                selectedCategoryId = null
+                renderSettings()
+            }
         }
     }
 
@@ -2277,6 +2371,11 @@ class SettingsFragment : Fragment() {
         "resetSettingsCategory" -> R.drawable.ic_set_reset
         "debug" -> R.drawable.ic_set_debug
         "appSettings" -> R.drawable.ic_set_app
+        "display" -> R.drawable.ic_set_graphic
+        "connect" -> R.drawable.ic_set_automation
+        "interact" -> R.drawable.ic_set_input
+        "diag" -> R.drawable.ic_set_debug
+        "about" -> R.drawable.ic_set_about
         else -> R.drawable.ic_set_general
     }
 
@@ -2290,7 +2389,92 @@ class SettingsFragment : Fragment() {
         }
     }
 
-    // Filters the full list by active tab / search query, keeping category headers only when
+    // 0.1.8 设置分类整合（按预览 settings-categories-v2/v3）：不再分基本/高级页签，
+    // 全部可生效设置按 6 个分类展示；「关于 DPcar」改为左栏独立直达入口，检查更新移入关于页。
+    // 条目仍按原有顺序构造，这里统一重新分桶并调整顺序；未映射的旧分类（AA 专用的音频/导航/无线）
+    // 归入各自保留的兜底分类，ICCOA_ONLY 下它们仍会被 shouldShowItem 过滤掉。
+    private val newCategoryDefs: List<Pair<String, Int>> = listOf(
+        "general" to R.string.category_general,
+        "display" to R.string.category_display,
+        "connect" to R.string.category_connect_auto,
+        "interact" to R.string.category_interact,
+        "diag" to R.string.category_diag_debug,
+        "backup" to R.string.category_backup_reset,
+    )
+
+    private val oldCategoryToNew: Map<String, String> = mapOf(
+        "general" to "general",
+        "darkMode" to "display",
+        "graphic" to "display",
+        "video" to "display",
+        "automation" to "connect",
+        // 无线连接类保持独立分类 id：ICCOA_ONLY 下整类被 isHiddenByIccoaOnly 过滤，
+        // 且 isHiddenByConnection 依赖 categoryId=="wirelessConnection" 判断 Wi-Fi 可见性。
+        "wirelessConnection" to "wirelessConnection",
+        "appSettings" to "interact",
+        "input" to "interact",
+        "backup" to "backup",
+        "resetSettingsCategory" to "backup",
+        "debug" to "diag",
+        "navigation" to "navigation",
+        "audio" to "audio",
+    )
+
+    private val itemCategoryOverrides: Map<String, String> = mapOf(
+        "appConnectionSetup" to "connect",
+        "appDeviceInfo" to "diag",
+        "floatingBall" to "interact",
+        "projectionSwipe" to "interact",
+    )
+
+    private val itemPriorityOrder: Map<String, List<String>> = mapOf(
+        "connect" to listOf("appConnectionSetup", "autoStartSettings", "autoConnectSettings", "killOnDisconnect"),
+        "interact" to listOf("keymap", "floatingBall", "projectionSwipe"),
+        "diag" to listOf(
+            "appDeviceInfo", "logLevel", "logSource", "logLocation", "captureLog", "exportLogs",
+            "showFpsCounter", "debugVideoLowLatency", "askFiveGhz", "askFiveGhzUpperBand"
+        ),
+        "backup" to listOf("exportSettings", "importSettings", "resetSettings"),
+    )
+
+    private fun regroupSettingsItems(items: List<SettingItem>): List<SettingItem> {
+        val buckets = LinkedHashMap<String, MutableList<SettingItem>>()
+        newCategoryDefs.forEach { buckets[it.first] = mutableListOf() }
+        var oldCategory: String? = null
+        for (item in items) {
+            if (item is SettingItem.CategoryHeader) {
+                oldCategory = item.stableId
+                continue
+            }
+            val target = itemCategoryOverrides[item.stableId]
+                ?: oldCategoryToNew[oldCategory]
+                ?: "general"
+            buckets.getOrPut(target) { mutableListOf() }.add(item)
+        }
+        val titleById = newCategoryDefs.toMap() + mapOf(
+            "wirelessConnection" to R.string.category_wireless,
+            "navigation" to R.string.category_navigation,
+            "audio" to R.string.category_audio,
+        )
+        val out = mutableListOf<SettingItem>()
+        val order = newCategoryDefs.map { it.first } + listOf("wirelessConnection", "navigation", "audio")
+        for (catId in order) {
+            val list = buckets[catId] ?: continue
+            if (list.isEmpty()) continue
+            val priority = itemPriorityOrder[catId]
+            val sorted = if (priority != null) {
+                list.sortedBy { item ->
+                    val idx = priority.indexOf(item.stableId)
+                    if (idx >= 0) idx else Int.MAX_VALUE
+                }
+            } else list
+            out.add(SettingItem.CategoryHeader(catId, titleById[catId] ?: R.string.category_general))
+            out.addAll(sorted)
+        }
+        return out
+    }
+
+    // Filters the full list by search query, keeping category headers only when
     // at least one of their children survives (so no empty sections show).
     private fun filterSettings(full: List<SettingItem>): List<SettingItem> {
         val query = searchQuery.trim()
@@ -2342,9 +2526,7 @@ class SettingsFragment : Fragment() {
             return headerMatchesQuery || searchableText(item).contains(query, ignoreCase = true)
         }
 
-        if (activeTab == SettingsTier.ADVANCED) return true
-
-        return item.stableId in basicSettingIds
+        return true
     }
 
     // Items scoped to a USB connection (the Wireless Connection category is the WiFi scope).
@@ -3235,8 +3417,6 @@ class SettingsFragment : Fragment() {
     override fun onDestroyView() {
         // 取消挂起的防抖保存，避免视图销毁后写入
         saveJob?.cancel()
-        updateController?.release()
-        updateController = null
         super.onDestroyView()
     }
 

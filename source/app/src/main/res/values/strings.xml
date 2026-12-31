@@ -1162,9 +1162,9 @@
     <string name="about_thanks_body">This app stands on other people\'s work.&lt;br/&gt;Open-source projects drawn on:&lt;br/&gt;&lt;b&gt;QPlay&lt;/b&gt; (deku772);&lt;br/&gt;&lt;b&gt;Headunit Revived&lt;/b&gt; (andrerinas);&lt;br/&gt;&lt;b&gt;wheelplay&lt;/b&gt; (fython, GPL-3.0) - the CarPlay / AirPlay stack;&lt;br/&gt;&lt;b&gt;DiPlay&lt;/b&gt; - CarPlay / MFi reference implementation;&lt;br/&gt;&lt;b&gt;xcertplay 5415&lt;/b&gt; - CarPlay runtime port;&lt;br/&gt;&lt;b&gt;BYDMate&lt;/b&gt; (AndyShaman) - BYD HUD reference.&lt;br/&gt;&lt;br/&gt;SDKs and libraries: ICCOA CarLink SDK (Xiaomi CarWith), Baidu CarLife SDK, BouncyCastle, jMDNS, EasyLogger, AndroidX and Material Components.&lt;br/&gt;&lt;br/&gt;CarPlay is provided by an open-source implementation. It does not use Apple MFi certified hardware; use it at your own risk.</string>
 
     <!-- 0.3.10: view device info from Settings -> Info -->
-    <string name="device_info">Device info</string>
-    <string name="device_info_description">Show head unit model, Android version, ABI, native libs and last crash report</string>
-    <string name="device_info_instructions">Screenshot, copy or share everything below and send it to the developer. For connection issues, also send the log files stored at the logDir path shown below.</string>
+    <string name="device_info">Device info &amp; logs</string>
+    <string name="device_info_description">Show head unit model, Android version, ABI, native libs, connection logs and last crash report</string>
+    <string name="device_info_instructions">Feedback accepts logs only — no screenshots. Tap Copy, Share or QR below to send the log to the developer (QR restores the full log text on your phone). For connection issues, also send the log files at the logDir path below.</string>
     <string name="device_info_copy">Copy all</string>
     <string name="device_info_share">Share</string>
     <string name="device_info_refresh">Refresh</string>
@@ -1185,6 +1185,7 @@
     <string name="mode_carplay">CarPlay</string>
     <string name="mode_hicar">HiCar</string>
     <string name="mode_carplay_desc">苹果 CarPlay（iPhone）</string>
+    <!-- 模式卡副标题（0.9.11） -->
     <string name="carlife_connecting">正在连接百度 CarLife+…</string>
     <string name="carlife_no_device">等待手机 USB 连接…</string>
     <string name="setup_hicar_title">HiCar（USB 有线，实验）</string>
@@ -1257,8 +1258,10 @@
     <string name="device_info_qr_prev">Previous</string>
     <string name="device_info_qr_next">Next</string>
     <string name="device_info_qr_multi_ip">Other car addresses (scan any):</string>
-    <string name="device_info_qr_offline_hint">Offline code (report %1$d bytes raw): the whole compressed report in one code. Scan with the phone camera, long-press to copy the whole text, send it to the developer — no network needed.</string>
-    <string name="device_info_qr_offline_too_big">Report is too large for one offline code — use Copy / Share instead</string>
+    <string name="device_info_qr_offline_hint">Offline codes (compact report %1$d bytes, %2$d codes): scan any code to open the decoder page, then tap Scan there to read the remaining codes one by one (or upload images) — the log merges automatically, no car network needed.</string>
+    <string name="device_info_qr_offline_too_big">Report is too large for offline codes — use Copy / Share instead</string>
+    <string name="device_info_qr_page">Code %1$d / %2$d (scan all to merge)</string>
+    <string name="device_info_qr_copy_codes">Copy all codes</string>
     <string name="hotspot_config_label">Hotspot name &amp; password (must match system hotspot)</string>
     <string name="hotspot_name_hint">SSID</string>
     <string name="hotspot_password_hint">Password</string>
@@ -1292,4 +1295,11 @@
     <string name="category_app">App</string>
     <string name="device_profile">Vehicle model</string>
     <string name="home_profile_hint">Go to Settings → Vehicle model to adapt your head unit</string>
+    <string name="category_display">Display</string>
+    <string name="category_connect_auto">Connection &amp; automation</string>
+    <string name="category_interact">Interaction &amp; controls</string>
+    <string name="category_diag_debug">Diagnostics &amp; debugging</string>
+    <string name="category_backup_reset">Backup &amp; reset</string>
+    <string name="category_sound">Sound</string>
+    <string name="sound_settings_sub">Channel split · music ducking</string>
 </resources>
