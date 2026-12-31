@@ -1,6 +1,6 @@
 # DPCar 更新日志
 
-## v0.2.0（未发布）— 2026-12-31
+## v0.2.0 — 2026-12-31
 
 - 老车机兼容：修复 Android 4.4 / 5.1 启动崩溃（重建 libusbio.so 的 SysV 哈希表并补齐 .bss 零填充、arm64 libqatfork.so 改用 NDK 16KB 页对齐链接、修复模式卡 tint 崩溃）；修复 Android 4.4–7.1 32 位与 5.1 arm64 车机 USB 有线无法加载（libusbio.so / libovmsink.so 去掉 LIBC_N 版本绑定并补 SysV 哈希）；修复 Android 5.1 进程位数误判
 - CarLife+ 无线投屏打通：首次在手机「Car+ 车联 → 无线连接 → 百度 CarLife+」手动连接一次，之后车机通过蓝牙自动唤醒手机并自动建链、自动打开投屏；修复无线画布黑边、触控坐标偏移、旋转后方向不同步等问题
