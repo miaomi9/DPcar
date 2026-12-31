@@ -54,7 +54,7 @@ summary{cursor:pointer;color:#cfd4da}
 <input type="file" id="fileInput" accept="image/*" multiple style="display:none">
 <details id="pasteBox">
   <summary>手动粘贴扫到的码（多张码每行一条）</summary>
-  <textarea id="paste" spellcheck="false" placeholder="粘贴 QP1:... 链接或旧版 QRPLAY:... 文本"></textarea>
+  <textarea id="paste" spellcheck="false" placeholder="粘贴 QP1:... 链接或旧版离线码文本"></textarea>
   <div class="bar"><button class="primary" id="decodePaste">解码粘贴内容</button></div>
 </details>
 <div id="result">
@@ -398,13 +398,13 @@ function processInput(text){
         }
         var ds=new DecompressionStream('gzip'), writer=ds.writable.getWriter();
         writer.write(raw).then(function(){return writer.close();});
-        new Response(ds.readable).text().then(function(t){showText(t,'旧版 QRPLAY 码');})
+        new Response(ds.readable).text().then(function(t){showText(t,'旧版离线码');})
           .catch(function(){setStatus('旧版码解压失败，请用 tools/decode_dpcar_qr.py 解码','err');});
         return true;
       }catch(e){setStatus('旧版码解析失败','err');return true;}
     }
   }
-  if(payloads.length)setStatus('未识别到 QP1 / QRPLAY / DPCAR 离线码','err');
+  if(payloads.length)setStatus('未识别到 QP1 / 旧版离线码','err');
   return false;
 }
 
